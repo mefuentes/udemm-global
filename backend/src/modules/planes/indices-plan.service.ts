@@ -6,6 +6,7 @@ import type { ResultadoR09 } from '../autoevaluacion/indicadores/r09.evaluador';
 import type { ResultadoR13 } from '../autoevaluacion/indicadores/r13.evaluador';
 import type { ResultadoR14 } from '../autoevaluacion/indicadores/r14.evaluador';
 import type { ResultadoIndicador } from '../autoevaluacion/indicadores/indicadores.types';
+import { calcularSemaforo, type ResultadoSemaforo } from './semaforo-plan.utils';
 
 // ── DTOs de respuesta ─────────────────────────────────────────────────────────
 
@@ -36,6 +37,7 @@ export interface IndicesPlanResponseDto {
   planEstudioId: string;
   completitud: CompletitudPlan;
   consistencia: ConsistenciaPlan;
+  semaforo: ResultadoSemaforo;
 }
 
 // ── Servicio ──────────────────────────────────────────────────────────────────
@@ -64,7 +66,12 @@ export class IndicesPlanService {
       this.calcularConsistencia(planEstudioId, usuarioId, rolNombre),
     ]);
 
-    return { planEstudioId, completitud, consistencia };
+    const semaforo = calcularSemaforo(
+      completitud.valor, completitud.estadoCalculo,
+      consistencia.valor, consistencia.estadoCalculo,
+    );
+
+    return { planEstudioId, completitud, consistencia, semaforo };
   }
 
   // ── AP y RC (acceso directo a Prisma, sin restricciones de rol) ───────────
