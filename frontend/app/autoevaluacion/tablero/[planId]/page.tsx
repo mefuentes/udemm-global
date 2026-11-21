@@ -6,17 +6,25 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { apiFetch, mensajeErrorHttp } from '@/lib/api';
 import type {
-  AlertaR02,
   EvaluacionBloqueIPL05,
   EstadoCalculo,
   MateriaAlertaR14,
-  ParIncierto02,
-  ResultadoIPL04,
   ResultadoR11,
   ResultadoR13,
   ResultadoR14,
   TablroPlanResponse,
 } from './types';
+
+// ── Tipos para indicadores del plan (MOD-PDE-IND-01) ────────────────────────
+
+type EstadoSemaforo = 'EN_ORDEN' | 'A_REVISAR' | 'REQUIERE_ACCION' | 'NO_DETERMINABLE';
+
+interface IndicesPlanResponse {
+  planEstudioId: string;
+  completitud:   { valor: number | null; estadoCalculo: EstadoCalculo };
+  consistencia:  { valor: number | null; estadoCalculo: EstadoCalculo };
+  semaforo:      { estado: EstadoSemaforo; valorMinimo: number | null };
+}
 import type { HistorialAnalisis, ItemHistorial, MetadataEjecucion } from '../../analisis/analisis.types';
 
 // ── Constantes ──────────────────────────────────────────────────────────────
@@ -91,173 +99,6 @@ function EtiquetaIndicador({ codigo, titulo }: { codigo: string; titulo: string 
         {codigo}
       </span>
       <span className="text-xs font-semibold text-slate-700">{titulo}</span>
-    </div>
-  );
-}
-
-// ── IPL-04: doble responsable de cátedra ────────────────────────────────────
-
-function NombreCatedra({ nombre, id }: { nombre?: string; id: string }) {
-  if (nombre) return <>{nombre}</>;
-  return <span className="font-mono text-[10px] text-slate-400">{id}</span>;
-}
-
-function TablaAlertasR02({ alertas }: { alertas: AlertaR02[] }) {
-  if (alertas.length === 0) {
-    return (
-      <p className="text-[11px] text-emerald-700 py-1">
-        No se detectaron cátedras con múltiples responsables confirmados.
-      </p>
-    );
-  }
-  return (
-    <div className="overflow-x-auto rounded-lg border border-red-100">
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="bg-red-50">
-            <th className="text-left px-3 py-1.5 font-semibold text-slate-500">Materia</th>
-            <th className="text-left px-3 py-1.5 font-semibold text-slate-500">Cátedra</th>
-            <th className="text-right px-3 py-1.5 font-semibold text-slate-500">Responsables</th>
-            <th className="text-left px-3 py-1.5 font-semibold text-slate-500">Situación</th>
-          </tr>
-        </thead>
-        <tbody>
-          {alertas.map((a, i) => (
-            <tr key={`${a.materiaId}::${a.catedraId}`} className={i % 2 === 0 ? '' : 'bg-slate-50/50'}>
-              <td className="px-3 py-1.5 text-slate-700">
-                {a.materiaNombre}
-                {a.materiaCodigo && <span className="ml-1 text-[10px] text-slate-400 font-mono">({a.materiaCodigo})</span>}
-              </td>
-              <td className="px-3 py-1.5 text-slate-700">
-                <NombreCatedra nombre={a.catedraNombre} id={a.catedraId} />
-              </td>
-              <td className="px-3 py-1.5 text-right font-bold text-red-700 tabular-nums">{a.cantidadResponsables}</td>
-              <td className="px-3 py-1.5 text-red-600 text-[10px]">
-                {a.cantidadResponsables} docentes marcados como responsables — revisar y corregir.
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function TablaIncientosR02({ inciertos }: { inciertos: ParIncierto02[] }) {
-  if (inciertos.length === 0) return null;
-  return (
-    <div className="overflow-x-auto rounded-lg border border-amber-100 mt-2">
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="bg-amber-50">
-            <th className="text-left px-3 py-1.5 font-semibold text-slate-500">Materia</th>
-            <th className="text-left px-3 py-1.5 font-semibold text-slate-500">Cátedra</th>
-            <th className="text-right px-3 py-1.5 font-semibold text-slate-500">Confirmados</th>
-            <th className="text-right px-3 py-1.5 font-semibold text-slate-500">Sin clasificar</th>
-            <th className="text-left px-3 py-1.5 font-semibold text-slate-500">Incertidumbre</th>
-          </tr>
-        </thead>
-        <tbody>
-          {inciertos.map((p, i) => (
-            <tr key={`${p.materiaId}::${p.catedraId}`} className={i % 2 === 0 ? '' : 'bg-slate-50/50'}>
-              <td className="px-3 py-1.5 text-slate-700">
-                {p.materiaNombre}
-                {p.materiaCodigo && <span className="ml-1 text-[10px] text-slate-400 font-mono">({p.materiaCodigo})</span>}
-              </td>
-              <td className="px-3 py-1.5 text-slate-700">
-                <NombreCatedra nombre={p.catedraNombre} id={p.catedraId} />
-              </td>
-              <td className="px-3 py-1.5 text-right tabular-nums text-slate-700">{p.confirmedTrue}</td>
-              <td className="px-3 py-1.5 text-right tabular-nums text-amber-700 font-semibold">{p.sinClasificar}</td>
-              <td className="px-3 py-1.5 text-amber-600 text-[10px]">
-                Vinculaciones sin clasificar — puede haber doble responsable.
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function TarjetaIPL04({ ipl04 }: { ipl04: ResultadoIPL04 }) {
-  const ec = ipl04.estadoCalculo;
-  const alertas   = ipl04.detalleAlertas   ?? [];
-  const inciertos = ipl04.detalleInciertos ?? [];
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-      {/* Encabezado */}
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-[11px] font-bold font-mono bg-[#0f4c81]/8 text-[#0f4c81] px-2 py-0.5 rounded border border-[#0f4c81]/10">IPL-04</span>
-        <span className="text-xs font-semibold text-slate-700">R-02 — Doble responsable de cátedra</span>
-      </div>
-
-      {/* Métricas */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        <Metrica label="Total materias"   valor={ipl04.totalMaterias} />
-        <Metrica label="Pares con alerta" valor={ipl04.paresConAlerta} destaca={ipl04.paresConAlerta > 0} />
-        <Metrica label="Pares inciertos"  valor={ipl04.paresInciertos} />
-      </div>
-
-      {/* Sin problemas */}
-      {ipl04.paresConAlerta === 0 && ipl04.paresInciertos === 0 && ec === 'CALCULADO' && (
-        <p className="mt-2 text-xs text-emerald-700 flex items-center gap-1.5">
-          <span className="text-emerald-500">✓</span> Sin pares con múltiples responsables confirmados.
-        </p>
-      )}
-
-      {/* Detalle desplegable */}
-      {(alertas.length > 0 || inciertos.length > 0) && (
-        <details className="mt-3 group">
-          <summary className="cursor-pointer text-[11px] font-semibold text-slate-500 hover:text-slate-700 select-none list-none flex items-center gap-1.5">
-            <span className="inline-block transition-transform group-open:rotate-90">▶</span>
-            Detalle de R-02 — Responsables de cátedra
-          </summary>
-
-          <div className="mt-2 space-y-3">
-            {/* A. Alertas confirmadas */}
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-widest text-red-600 mb-1">
-                Alertas confirmadas ({alertas.length})
-              </p>
-              <TablaAlertasR02 alertas={alertas} />
-            </div>
-
-            {/* B. Casos inciertos */}
-            {inciertos.length > 0 && (
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-amber-600 mb-1">
-                  Casos inciertos ({inciertos.length})
-                </p>
-                <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 mb-1">
-                  <p className="text-[11px] text-amber-700">
-                    Existen vinculaciones cuya responsabilidad aún no fue clasificada. El resultado de R-02 puede ser parcial.
-                  </p>
-                </div>
-                <TablaIncientosR02 inciertos={inciertos} />
-              </div>
-            )}
-          </div>
-        </details>
-      )}
-
-      {/* Solo inciertos sin alertas */}
-      {alertas.length === 0 && inciertos.length > 0 && (
-        <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-200">
-          <p className="text-[11px] text-amber-700">
-            Existen vinculaciones cuya responsabilidad aún no fue clasificada. El resultado de R-02 puede ser parcial.
-          </p>
-        </div>
-      )}
-
-      <div className="flex justify-end mt-2">
-        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${
-          ec === 'CALCULADO'       ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-          ec === 'PARCIAL'         ? 'bg-amber-50 text-amber-700 border-amber-200' :
-          ec === 'NO_DETERMINABLE' ? 'bg-slate-100 text-slate-600 border-slate-200' :
-          'bg-sky-50 text-sky-700 border-sky-200'
-        }`}>{ec.replace(/_/g, ' ')}</span>
-      </div>
     </div>
   );
 }
@@ -363,6 +204,19 @@ function TarjetaR13({ r13 }: { r13: ResultadoR13 }) {
   }
   const tipoEntradas = Object.entries(r13.porTipo).filter(([, v]) => v > 0);
   const horasMin = r13.configuracionPlan?.horasMinFormacionPractica ?? null;
+  const horasFP  = r13.totalHorasFormacionPractica;
+  const veredictoFP = (() => {
+    if (ec === 'NO_DETERMINABLE' || horasMin === null) {
+      return { texto: 'No determinable', icono: '—', cls: 'text-slate-500' } as const;
+    }
+    if (horasFP >= horasMin) {
+      return { texto: 'Cumple el Mínimo de Horas de Formación Práctica cargadas', icono: '✓', cls: 'text-emerald-700' } as const;
+    }
+    if (horasFP > 0) {
+      return { texto: 'Por debajo del Mínimo de Horas de Formación Práctica cargadas', icono: '!', cls: 'text-amber-700' } as const;
+    }
+    return { texto: 'Sin Horas de Formación Práctica cargadas', icono: '✗', cls: 'text-red-700' } as const;
+  })();
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <div className="flex items-center gap-2 mb-3">
@@ -378,13 +232,17 @@ function TarjetaR13({ r13 }: { r13: ResultadoR13 }) {
       <div className="mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-lg px-3 py-2 border border-slate-200 bg-slate-50">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-0.5">Hs. FP totales</p>
-          <p className="text-sm font-bold text-slate-700">{r13.totalHorasFormacionPractica} h</p>
+          <p className="text-sm font-bold text-slate-700">{horasFP} h</p>
         </div>
         <div className="rounded-lg px-3 py-2 border border-slate-200 bg-slate-50">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-0.5">Mínimo requerido</p>
           <p className="text-sm font-bold text-slate-700">{horasMin != null ? `${horasMin} h` : '—'}</p>
         </div>
       </div>
+      <p className={`mt-2 text-xs flex items-center gap-1.5 ${veredictoFP.cls}`}>
+        <span aria-hidden="true">{veredictoFP.icono}</span>
+        {veredictoFP.texto}
+      </p>
       {r13.sinDatosFP > 0 && (
         <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
           <p className="text-[11px] text-slate-600">{r13.sinDatosFP} materia(s) sin datos de formación práctica.</p>
@@ -556,9 +414,13 @@ function TableroPlanInner() {
   const carreraLabel = searchParams.get('carrera') ?? '';
   const esAdmin      = usuario?.rol?.nombre === 'ADMINISTRADOR_SISTEMA';
 
-  const [cargando, setCargando] = useState(true);
-  const [error,    setError]    = useState<string | null>(null);
-  const [dato,     setDato]     = useState<TablroPlanResponse | null>(null);
+  const [cargando,         setCargando]         = useState(true);
+  const [error,            setError]            = useState<string | null>(null);
+  const [dato,             setDato]             = useState<TablroPlanResponse | null>(null);
+  const [cargandoSemaforo, setCargandoSemaforo] = useState(true);
+  const [semaforo,         setSemaforo]         = useState<IndicesPlanResponse['semaforo']>({
+    estado: 'NO_DETERMINABLE', valorMinimo: null,
+  });
 
   const [corriendo,      setCorriendo]      = useState(false);
   const [errorAnalisis,  setErrorAnalisis]  = useState<string | null>(null);
@@ -623,16 +485,30 @@ function TableroPlanInner() {
 
   async function cargar() {
     setCargando(true);
+    setCargandoSemaforo(true);
     setError(null);
     try {
-      const res  = await apiFetch(`/autoevaluacion/tablero/plan/${planId}`, { method: 'POST' });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(mensajeErrorHttp(res, data, 'Error al cargar el tablero'));
+      const [resTablero, resIndicadores] = await Promise.all([
+        apiFetch(`/autoevaluacion/tablero/plan/${planId}`, { method: 'POST' }),
+        apiFetch(`/plan-estudios/${planId}/indicadores`),
+      ]);
+      const data = await resTablero.json().catch(() => null);
+      if (!resTablero.ok) throw new Error(mensajeErrorHttp(resTablero, data, 'Error al cargar el tablero'));
       setDato(data as TablroPlanResponse);
+
+      // Semáforo: siempre visible; NO_DETERMINABLE si el endpoint falla
+      if (resIndicadores.ok) {
+        const indData: IndicesPlanResponse | null = await resIndicadores.json().catch(() => null);
+        setSemaforo(indData?.semaforo ?? { estado: 'NO_DETERMINABLE', valorMinimo: null });
+      } else {
+        setSemaforo({ estado: 'NO_DETERMINABLE', valorMinimo: null });
+      }
     } catch (e) {
       setError((e as Error).message);
+      setSemaforo({ estado: 'NO_DETERMINABLE', valorMinimo: null });
     } finally {
       setCargando(false);
+      setCargandoSemaforo(false);
     }
   }
 
@@ -654,9 +530,12 @@ function TableroPlanInner() {
       <div className="flex items-start justify-between gap-4 mb-5">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-1">MOD-AUT · Tablero de indicadores</p>
-          <h1 className="text-xl font-bold text-slate-800">
-            {planLabel || 'Plan de estudio'}
-          </h1>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-xl font-bold text-slate-800">
+              {planLabel || 'Plan de estudio'}
+            </h1>
+            <SemaforoBadge semaforo={semaforo} cargando={cargandoSemaforo} />
+          </div>
           {carreraLabel && (
             <p className="mt-0.5 text-sm text-slate-500">{carreraLabel}</p>
           )}
@@ -842,9 +721,9 @@ function TableroPlanInner() {
               )}
             </div>
 
-            {/* IPL-03 — Materias sin responsable */}
+            {/* IP-03 — Materias sin responsable */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-              <EtiquetaIndicador codigo="IPL-03" titulo="Materias sin responsable" />
+              <EtiquetaIndicador codigo="IP-03" titulo="Materias sin responsable" />
               <div className="grid grid-cols-2 gap-2">
                 <Metrica
                   label="Sin responsable"
@@ -874,9 +753,6 @@ function TableroPlanInner() {
               </div>
             </div>
           </div>
-
-          {/* IPL-04 — Pares materia/cátedra con múltiples responsables */}
-          <TarjetaIPL04 ipl04={dato.ipl04} />
 
           {/* IPL-05 — Horas por bloque curricular (R-09) */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
@@ -1011,6 +887,48 @@ function TableroPlanInner() {
       </div>
 
     </div>
+  );
+}
+
+// ── SemaforoBadge ────────────────────────────────────────────────────────────
+
+const SEMAFORO_CONFIG: Record<
+  EstadoSemaforo,
+  { label: string; dot: string; badge: string }
+> = {
+  EN_ORDEN:        { label: 'En orden',        dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  A_REVISAR:       { label: 'A revisar',        dot: 'bg-amber-400',   badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+  REQUIERE_ACCION: { label: 'Requiere acción',  dot: 'bg-red-500',     badge: 'bg-red-50 text-red-700 border-red-200' },
+  NO_DETERMINABLE: { label: 'No determinable',  dot: 'bg-slate-400',   badge: 'bg-slate-100 text-slate-500 border-slate-200' },
+};
+
+function SemaforoBadge({
+  semaforo,
+  cargando = false,
+}: {
+  semaforo: { estado: EstadoSemaforo; valorMinimo: number | null };
+  cargando?: boolean;
+}) {
+  if (cargando) {
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-semibold leading-tight bg-slate-100 text-slate-400 border-slate-200"
+        title="Semáforo del Plan — calculando…"
+      >
+        <span className="w-2 h-2 rounded-full flex-shrink-0 bg-slate-300 animate-pulse" />
+        Calculando…
+      </span>
+    );
+  }
+  const cfg = SEMAFORO_CONFIG[semaforo.estado];
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-semibold leading-tight ${cfg.badge}`}
+      title="Semáforo del Plan — min(Completitud, Consistencia)"
+    >
+      <span className={`w-2 h-2 rounded-full flex-shrink-0 ${cfg.dot}`} />
+      {semaforo.valorMinimo !== null ? `${semaforo.valorMinimo}% — ` : ''}{cfg.label}
+    </span>
   );
 }
 
