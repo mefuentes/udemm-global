@@ -1692,7 +1692,6 @@ function TablroCarreraInner() {
 
   const ip01 = dato?.ip01;
   const ip02 = dato?.ip02;
-  const ip03 = dato?.ip03;
   const ip04 = dato?.ip04;
   const ip05 = dato?.ip05;
   const ip06 = dato?.ip06;
@@ -1704,12 +1703,6 @@ function TablroCarreraInner() {
   const r10  = dato?.r10;
   const r12  = dato?.r12;
   const ar   = dato?.accionRequerida;
-
-  // IP-03: derivar sin cobertura y porcentaje solo cuando hay datos reales
-  const sinCobertura = ip03 && ip03.total > 0 ? ip03.total - ip03.cubiertas : null;
-  const pctCobertura = ip03 && ip03.total > 0
-    ? Math.round((ip03.cubiertas / ip03.total) * 100)
-    : null;
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -1754,7 +1747,7 @@ function TablroCarreraInner() {
           <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Estado general de cálculo:</span>
           <EstadoBadge ec={dato.estadoGeneralCalculo} />
           <span className="text-[10px] text-slate-400 italic">
-            Estado más restrictivo entre los 10 indicadores. PARCIAL puede reflejar alcance limitado (IP-13, R-10, R-12) — no indica incumplimiento académico.
+            Estado más restrictivo entre los 9 indicadores. PARCIAL puede reflejar alcance limitado (IP-13, R-10, R-12) — no indica incumplimiento académico.
           </span>
         </div>
       )}
@@ -1829,7 +1822,7 @@ function TablroCarreraInner() {
       )}
 
       {/* Indicadores */}
-      {dato && ip01 && ip02 && ip03 && ip04 && ip08 && ip09 && ip10 && ip13 && r10 && r12 && (
+      {dato && ip01 && ip02 && ip04 && ip08 && ip09 && ip10 && ip13 && r10 && r12 && (
         <div className="space-y-4">
 
           {/* AR — Acción requerida */}
@@ -1925,58 +1918,6 @@ function TablroCarreraInner() {
               )}
             </div>
 
-          </div>
-
-          {/* IP-03 — Materias cubiertas */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-            <EtiquetaIndicador codigo="IP-03" titulo="Materias cubiertas" />
-
-            {ip03.estadoCalculo === 'NO_APLICA' ? (
-              <div className="p-3 rounded-lg bg-sky-50 border border-sky-200">
-                <p className="text-xs text-sky-700">
-                  Sin planes o materias evaluables en esta carrera. No aplica la evaluación.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <Metrica
-                    label="Total de materias"
-                    valor={ip03.total}
-                  />
-                  <Metrica
-                    label="Con cobertura"
-                    valor={ip03.cubiertas}
-                  />
-                  <Metrica
-                    label="Sin cobertura"
-                    valor={sinCobertura !== null ? sinCobertura : '—'}
-                    destaca={(sinCobertura ?? 0) > 0}
-                  />
-                  <Metrica
-                    label="Cobertura %"
-                    valor={pctCobertura !== null ? `${pctCobertura}%` : '—'}
-                  />
-                </div>
-
-                {ip03.cubiertas === ip03.total && ip03.estadoCalculo === 'CALCULADO' && (
-                  <p className="mt-2 text-xs text-emerald-700 flex items-center gap-1.5">
-                    <span className="text-emerald-500">✓</span>
-                    Todas las materias tienen al menos una asignación docente activa.
-                  </p>
-                )}
-                {(sinCobertura ?? 0) > 0 && (
-                  <p className="mt-2 text-xs text-red-700 flex items-center gap-1.5">
-                    <span className="text-red-500">✗</span>
-                    {sinCobertura} materia{(sinCobertura ?? 0) !== 1 ? 's' : ''} sin asignación docente aprobada.
-                  </p>
-                )}
-
-                <div className="flex justify-end mt-2">
-                  <EstadoBadge ec={ip03.estadoCalculo} />
-                </div>
-              </>
-            )}
           </div>
 
           {/* IP-04 — Materias por docente */}

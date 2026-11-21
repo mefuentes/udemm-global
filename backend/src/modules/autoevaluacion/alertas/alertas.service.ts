@@ -24,7 +24,7 @@ const ORDEN_PRIORIDAD: Record<string, number> = { ALTA: 0, MEDIA: 1, INFORMATIVA
 
 const REGLAS_GRUPO: Record<GrupoAmbitoAlerta, Set<string>> = {
   DOCENTES: new Set(['R-03', 'R-07', 'R-10', 'R-12', 'IP-13']),
-  PLANES:   new Set(['IPL-01', 'IPL-02', 'IP-03']),
+  PLANES:   new Set(['IPL-01', 'IPL-02']),
   CRUZADAS: new Set(['IPL-03', 'IPL-04']),
 };
 

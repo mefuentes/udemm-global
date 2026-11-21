@@ -31,17 +31,6 @@ function alertasCarrera(snap: Record<string, unknown>): AlertaRaw[] {
     });
   }
 
-  const ip03 = snap['ip03'] as Record<string, unknown> | undefined;
-  const total03 = (ip03?.['total'] as number) ?? 0;
-  const cubiertas = (ip03?.['cubiertas'] as number) ?? 0;
-  if (total03 > 0 && cubiertas < total03) {
-    alerts.push({
-      regla: 'IP-03',
-      prioridad: 'MEDIA',
-      descripcion: `${total03 - cubiertas} materia(s) sin asignación docente aprobada`,
-    });
-  }
-
   const r12 = snap['r12'] as Record<string, unknown> | undefined;
   const incompletos = (r12?.['totalIncompletos'] as number) ?? 0;
   if (incompletos > 0) {

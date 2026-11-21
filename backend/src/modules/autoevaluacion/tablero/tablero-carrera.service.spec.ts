@@ -56,8 +56,6 @@ function makePrisma(overrides: {
         const distinct = (args.distinct ?? []) as string[];
         const hasDocenteActivo = args.where?.docente?.activo === true;
 
-        // IP-03 tiene materiaId pero no cargoId; jerarquía H.3.2 tiene ambos → distinguir
-        if (distinct.includes('materiaId') && !distinct.includes('cargoId')) return Promise.resolve(materiasCubiertasIds);
         if (!distinct.includes('cargoId'))  return Promise.resolve(docentesVigentesIds);   // IP-01
         if (args.where?.materia?.estado === 'ACTIVO') return Promise.resolve(cargosVigentes); // jerarquía H.3.2
         if (hasDocenteActivo)               return Promise.resolve(cargosActivosConCategoria); // IP-02
@@ -424,69 +422,6 @@ describe('TablroCarreraService', () => {
       await expect(
         makeSvc({}, false).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre),
       ).rejects.toThrow(ForbiddenException);
-    });
-  });
-
-  describe('IP-03 — Materias cubiertas', () => {
-    it('NO_APLICA cuando la carrera no tiene planes de estudio', async () => {
-      const res = await makeSvc({ planes: [], materiasCubiertasIds: [] }).consultarCarrera(
-        CAR_ID, USR.usuarioId, USR.rolNombre,
-      );
-      expect(res.ip03.estadoCalculo).toBe(EstadoCalculo.NO_APLICA);
-      expect(res.ip03.total).toBe(0);
-      expect(res.ip03.cubiertas).toBe(0);
-    });
-
-    it('NO_APLICA cuando los planes no tienen materias', async () => {
-      const res = await makeSvc({ totalMaterias: 0, materiasCubiertasIds: [] }).consultarCarrera(
-        CAR_ID, USR.usuarioId, USR.rolNombre,
-      );
-      expect(res.ip03.estadoCalculo).toBe(EstadoCalculo.NO_APLICA);
-    });
-
-    it('CALCULADO con conteo correcto de cubiertas y total', async () => {
-      const res = await makeSvc({
-        totalMaterias: 10,
-        materiasCubiertasIds: [{ materiaId: 'm-1' }, { materiaId: 'm-2' }, { materiaId: 'm-3' }],
-      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
-      expect(res.ip03.estadoCalculo).toBe(EstadoCalculo.CALCULADO);
-      expect(res.ip03.cubiertas).toBe(3);
-      expect(res.ip03.total).toBe(10);
-    });
-
-    it('cubiertas puede ser 0 aunque existan materias (ninguna con vinculación APROBADA)', async () => {
-      const res = await makeSvc({
-        totalMaterias: 5,
-        materiasCubiertasIds: [],
-      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
-      expect(res.ip03.estadoCalculo).toBe(EstadoCalculo.CALCULADO);
-      expect(res.ip03.cubiertas).toBe(0);
-      expect(res.ip03.total).toBe(5);
-    });
-
-    it('materia.count es invocado con estado ACTIVO (E.2 — excluye INACTIVO)', async () => {
-      const countMock = jest.fn().mockResolvedValue(14);
-      const customPrisma = { ...makePrisma({ totalMaterias: 14 }), materia: { count: countMock } };
-      const svc = new TablroCarreraService(
-        customPrisma as any, makeScope() as any, makeR15Mock() as any,
-        makeR07Mock() as any, makeIP09Mock() as any, makeIP10Mock() as any,
-        makeR12Mock() as any, makeR10Mock() as any,
-        makeR03Mock() as any, makeR04Mock() as any,
-        makeConsultasMock() as any,
-      );
-      await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
-      expect(countMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ estado: 'ACTIVO' }),
-        }),
-      );
-    });
-
-    it('total de IP-03 refleja sólo las 14 materias ACTIVO (E.2)', async () => {
-      const res = await makeSvc({ totalMaterias: 14, materiasCubiertasIds: [{ materiaId: 'm-1' }] })
-        .consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
-      expect(res.ip03.total).toBe(14);
-      expect(res.ip03.cubiertas).toBe(1);
     });
   });
 
@@ -2066,11 +2001,10 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
     });
 
     // Escenarios 11–12: no regresión
-    it('no regresión: ip01, ip02, ip03, ip04 intactos cuando ip05/06/07 están presentes', async () => {
+    it('no regresión: ip01, ip02, ip04 intactos cuando ip05/06/07 están presentes', async () => {
       const res = await makeSvcCP().consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
       expect(res.ip01).toBeDefined();
       expect(res.ip02).toBeDefined();
-      expect(res.ip03).toBeDefined();
       expect(res.ip04).toBeDefined();
     });
 

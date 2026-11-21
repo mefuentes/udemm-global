@@ -145,20 +145,6 @@ export interface ResultadoIP02 {
 }
 
 /**
- * FSD §7, IP-03 — Materias cubiertas por el plantel de la carrera.
- *
- * «N de M asignaturas con al menos una asignación válida (estado APROBADA)
- * sobre el total de asignaturas en todos los planes de la carrera.»
- */
-export interface ResultadoIP03 {
-  /** Materias con al menos una VinculacionCatedra en estado APROBADA. */
-  cubiertas: number;
-  /** Total de materias en todos los planes de la carrera. */
-  total: number;
-  estadoCalculo: EstadoCalculo;
-}
-
-/**
  * FSD §7, IP-08 — Relación profesores / auxiliares del plantel de la carrera.
  *
  * P = cargos vigentes de categoría Titular, Asociado o Adjunto.
@@ -563,7 +549,7 @@ export interface FpResumenPlan {
 
 /**
  * estadoGeneralCalculo refleja el estado más restrictivo entre IP-01, IP-02,
- * IP-03, IP-04, IP-08, IP-09, IP-10, IP-13, R-10 y R-12.
+ * IP-04, IP-08, IP-09, IP-10, IP-13, R-10 y R-12.
  */
 export interface TablroCarreraResponseDto {
   carreraId: string;
@@ -571,7 +557,6 @@ export interface TablroCarreraResponseDto {
   fechaEvaluacion: string;
   ip01: ResultadoIP01;
   ip02: ResultadoIP02;
-  ip03: ResultadoIP03;
   ip04: ResultadoIP04;
   ip08: ResultadoIP08;
   ip09: ResultadoIP09;

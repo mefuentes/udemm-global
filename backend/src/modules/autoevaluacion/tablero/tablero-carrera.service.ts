@@ -38,7 +38,6 @@ import type {
   ResultadoAccionRequerida,
   ResultadoIP01,
   ResultadoIP02,
-  ResultadoIP03,
   ResultadoIP04,
   ResultadoIP05,
   ResultadoIP06,
@@ -179,7 +178,6 @@ export class TablroCarreraService {
     const mainP = Promise.all([
       this.calcularIP01(carreraId),
       this.calcularIP02(carreraId),
-      this.calcularIP03(carreraId),
       this.calcularIP08(carreraId),
       this.calcularIP04(carreraId, usuarioId, rolNombre, fechaEvaluacion),
       this.calcularIP09(carreraId),
@@ -203,7 +201,7 @@ export class TablroCarreraService {
       distinct: ['docenteId'],
     }).then(rows => new Set(rows.map(r => r.docenteId)));
 
-    const [[ip01, ip02, ip03, ip08, ip04, ip09, ip10, ip13, r10, r12], [r03result, r04Results], fpPorPlan, docenteIdsCarrera] =
+    const [[ip01, ip02, ip08, ip04, ip09, ip10, ip13, r10, r12], [r03result, r04Results], fpPorPlan, docenteIdsCarrera] =
       await Promise.all([mainP, arP, this.calcularFpPorPlan(carreraId), docenteIdsCarreraP]);
 
     const ip13Filtrado = this.filtrarIP13(ip13, docenteIdsCarrera);
@@ -242,7 +240,6 @@ export class TablroCarreraService {
       fechaEvaluacion: fechaEvaluacion.toISOString(),
       ip01,
       ip02,
-      ip03,
       ip04,
       ip05,
       ip06,
@@ -259,7 +256,7 @@ export class TablroCarreraService {
       fpPorPlan,
       estadoGeneralCalculo: estadoMasRestrictivo(
         ip01.estadoCalculo, ip02.estadoCalculo,
-        ip03.estadoCalculo, ip04.estadoCalculo, ip08.estadoCalculo,
+        ip04.estadoCalculo, ip08.estadoCalculo,
         ip09.estadoCalculo, ip10.estadoCalculo, ip13Filtrado.estadoCalculo,
         r10Filtrado.estadoCalculo, r12Filtrado.estadoCalculo,
       ),
@@ -459,44 +456,6 @@ export class TablroCarreraService {
     }
 
     return { total, estadoCalculo: EstadoCalculo.CALCULADO };
-  }
-
-  /**
-   * IP-03: Materias cubiertas.
-   *
-   * Total = materias ACTIVO en planes de la carrera (mismo criterio de vigencia que el resto del módulo).
-   * Cubiertas = distintos materiaId con ≥1 VinculacionCatedra estado='APROBADA'.
-   */
-  private async calcularIP03(carreraId: string): Promise<ResultadoIP03> {
-    const planes = await this.prisma.planEstudio.findMany({
-      where: { carreraId },
-      select: { id: true },
-    });
-
-    if (planes.length === 0) {
-      return { cubiertas: 0, total: 0, estadoCalculo: EstadoCalculo.NO_APLICA };
-    }
-
-    const planIds = planes.map((p) => p.id);
-
-    const [totalMaterias, materiasCubiertas] = await Promise.all([
-      this.prisma.materia.count({ where: { planEstudioId: { in: planIds }, estado: 'ACTIVO' } }),
-      this.prisma.vinculacionCatedra.findMany({
-        where: { carreraId, estado: 'APROBADA' },
-        select: { materiaId: true },
-        distinct: ['materiaId'],
-      }),
-    ]);
-
-    if (totalMaterias === 0) {
-      return { cubiertas: 0, total: 0, estadoCalculo: EstadoCalculo.NO_APLICA };
-    }
-
-    return {
-      cubiertas: materiasCubiertas.length,
-      total: totalMaterias,
-      estadoCalculo: EstadoCalculo.CALCULADO,
-    };
   }
 
   /**

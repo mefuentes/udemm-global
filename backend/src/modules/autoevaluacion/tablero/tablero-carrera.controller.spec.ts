@@ -77,7 +77,6 @@ const escenarioA: TablroCarreraResponseDto = {
   fechaEvaluacion: FECHA.toISOString(),
   ip01: { total: 5, estadoCalculo: EstadoCalculo.CALCULADO },
   ip02: { total: 8, estadoCalculo: EstadoCalculo.CALCULADO },
-  ip03: { cubiertas: 12, total: 15, estadoCalculo: EstadoCalculo.CALCULADO },
   // IP-04/R-15: 5 docentes con [1,2,3,4,5] materias → mediana=3, promedio=3, máximo=5; P-03=3 → 2 alertas
   ip04: {
     totalDocentes: 5,
@@ -165,7 +164,6 @@ const escenarioE: TablroCarreraResponseDto = {
   fechaEvaluacion: FECHA.toISOString(),
   ip01: { total: 0, estadoCalculo: EstadoCalculo.NO_APLICA },
   ip02: { total: 0, estadoCalculo: EstadoCalculo.NO_APLICA },
-  ip03: { cubiertas: 0, total: 0, estadoCalculo: EstadoCalculo.NO_APLICA },
   ip04: {
     totalDocentes: 0,
     mediana: null,
@@ -229,10 +227,9 @@ const escenarioE: TablroCarreraResponseDto = {
   estadoGeneralCalculo: EstadoCalculo.NO_APLICA,
 };
 
-/** Escenario B — Cobertura incompleta: IP-03 CALCULADO con materias descubiertas. */
+/** Escenario B — para tests de retrocompatibilidad con escenarioA como base. */
 const escenarioB: TablroCarreraResponseDto = {
   ...escenarioA,
-  ip03: { cubiertas: 7, total: 15, estadoCalculo: EstadoCalculo.CALCULADO },
   estadoGeneralCalculo: EstadoCalculo.CALCULADO,
 };
 
@@ -398,7 +395,6 @@ describe('POST /autoevaluacion/tablero/carrera/:carreraId', () => {
       fechaEvaluacion: expect.any(String),
       ip01: expect.objectContaining({ total: expect.any(Number), estadoCalculo: expect.any(String) }),
       ip02: expect.objectContaining({ total: expect.any(Number), estadoCalculo: expect.any(String) }),
-      ip03: expect.objectContaining({ cubiertas: expect.any(Number), total: expect.any(Number) }),
       ip04: expect.objectContaining({
         totalDocentes: expect.any(Number),
         distribucion: expect.any(Array),
@@ -505,16 +501,6 @@ describe('Escenarios académicos — DTO del tablero de carrera', () => {
       expect(ratioCalculado).toBeCloseTo(RATIO_CARGOS_POR_DOCENTE_ESC_A, 1);
     });
 
-    it('ip03 muestra materias cubiertas (12 de 15)', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/autoevaluacion/tablero/carrera/${CAR_ID}`)
-        .set('x-test-user', JSON.stringify(USR_ADMIN))
-        .expect(200);
-      expect(res.body.ip03.cubiertas).toBe(12);
-      expect(res.body.ip03.total).toBe(15);
-      expect(res.body.ip03.cubiertas).toBeLessThan(res.body.ip03.total);
-    });
-
     it('ip08 tiene ratio P/A = 2.0 (6 profesores / 3 auxiliares)', async () => {
       const res = await request(app.getHttpServer())
         .post(`/autoevaluacion/tablero/carrera/${CAR_ID}`)
@@ -546,37 +532,6 @@ describe('Escenarios académicos — DTO del tablero de carrera', () => {
         .set('x-test-user', JSON.stringify(USR_ADMIN))
         .expect(200);
       expect(res.body.estadoGeneralCalculo).toBe(EstadoCalculo.CALCULADO);
-    });
-  });
-
-  // ── Escenario B — Cobertura incompleta ────────────────────────────────────
-
-  describe('Escenario B — Cobertura incompleta de materias (IP-03)', () => {
-    beforeEach(async () => {
-      consultarCarrera = jest.fn().mockResolvedValue(escenarioB);
-      app = await crearApp(consultarCarrera);
-    });
-
-    it('ip03.cubiertas < ip03.total — materias sin cobertura detectadas', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/autoevaluacion/tablero/carrera/${CAR_ID}`)
-        .set('x-test-user', JSON.stringify(USR_ADMIN))
-        .expect(200);
-      expect(res.body.ip03.cubiertas).toBe(7);
-      expect(res.body.ip03.total).toBe(15);
-      // Materias sin cobertura (calculado externamente): 15 - 7 = 8
-      const sinCobertura = res.body.ip03.total - res.body.ip03.cubiertas;
-      expect(sinCobertura).toBe(8);
-    });
-
-    it('CALCULADO no implica cumplimiento — cubiertas puede ser menor al total', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/autoevaluacion/tablero/carrera/${CAR_ID}`)
-        .set('x-test-user', JSON.stringify(USR_ADMIN))
-        .expect(200);
-      // CALCULADO significa que el indicador pudo calcularse, no que el umbral se cumplió
-      expect(res.body.ip03.estadoCalculo).toBe(EstadoCalculo.CALCULADO);
-      expect(res.body.ip03.cubiertas).toBeLessThan(res.body.ip03.total);
     });
   });
 
@@ -615,7 +570,6 @@ describe('Escenarios académicos — DTO del tablero de carrera', () => {
         .expect(200);
       expect(res.body.ip01.estadoCalculo).toBe(EstadoCalculo.NO_APLICA);
       expect(res.body.ip02.estadoCalculo).toBe(EstadoCalculo.NO_APLICA);
-      expect(res.body.ip03.estadoCalculo).toBe(EstadoCalculo.NO_APLICA);
       expect(res.body.ip08.estadoCalculo).toBe(EstadoCalculo.NO_APLICA);
     });
 
@@ -834,7 +788,6 @@ describe('IP-13 — Docentes sobreasignados (HTTP contract)', () => {
 
     expect(res.body.ip01).toBeDefined();
     expect(res.body.ip02).toBeDefined();
-    expect(res.body.ip03).toBeDefined();
     expect(res.body.ip04).toBeDefined();
     expect(res.body.ip08).toBeDefined();
     expect(res.body.ip09).toBeDefined();

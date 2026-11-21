@@ -120,7 +120,6 @@ function fmtNum(v: number | null | undefined, suffix = ''): string | number {
 const META_CARRERA: Array<[string, string]> = [
   ['ip01', 'IP-01 — Total docentes'],
   ['ip02', 'IP-02 — Cargos docentes vigentes'],
-  ['ip03', 'IP-03 — Materias con cobertura docente aprobada'],
   ['ip04', 'IP-04 — Materias por docente'],
   ['ip05', 'IP-05 — Docentes con formación de posgrado'],
   ['ip06', 'IP-06 — Docentes con actividad de investigación'],
