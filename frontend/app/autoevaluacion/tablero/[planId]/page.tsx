@@ -21,9 +21,16 @@ type EstadoSemaforo = 'EN_ORDEN' | 'A_REVISAR' | 'REQUIERE_ACCION' | 'NO_DETERMI
 
 interface IndicesPlanResponse {
   planEstudioId: string;
-  completitud:   { valor: number | null; estadoCalculo: EstadoCalculo };
-  consistencia:  { valor: number | null; estadoCalculo: EstadoCalculo };
-  semaforo:      { estado: EstadoSemaforo; valorMinimo: number | null };
+  completitud: {
+    valor: number | null; estadoCalculo: EstadoCalculo;
+    ap: number | null; rc: number | null;
+    totalMaterias: number; materiasSinPrograma: number; materiasConResponsable: number;
+  };
+  consistencia: {
+    valor: number | null; estadoCalculo: EstadoCalculo;
+    aa: number | null; am: number | null;
+  };
+  semaforo: { estado: EstadoSemaforo; valorMinimo: number | null };
 }
 import type { HistorialAnalisis, ItemHistorial, MetadataEjecucion } from '../../analisis/analisis.types';
 
@@ -421,6 +428,7 @@ function TableroPlanInner() {
   const [semaforo,         setSemaforo]         = useState<IndicesPlanResponse['semaforo']>({
     estado: 'NO_DETERMINABLE', valorMinimo: null,
   });
+  const [indicesPlan,      setIndicesPlan]      = useState<Omit<IndicesPlanResponse, 'semaforo'> | null>(null);
 
   const [corriendo,      setCorriendo]      = useState(false);
   const [errorAnalisis,  setErrorAnalisis]  = useState<string | null>(null);
@@ -496,16 +504,19 @@ function TableroPlanInner() {
       if (!resTablero.ok) throw new Error(mensajeErrorHttp(resTablero, data, 'Error al cargar el tablero'));
       setDato(data as TablroPlanResponse);
 
-      // Semáforo: siempre visible; NO_DETERMINABLE si el endpoint falla
+      // Semáforo e indicadores: siempre visibles; NO_DETERMINABLE si el endpoint falla
       if (resIndicadores.ok) {
         const indData: IndicesPlanResponse | null = await resIndicadores.json().catch(() => null);
         setSemaforo(indData?.semaforo ?? { estado: 'NO_DETERMINABLE', valorMinimo: null });
+        setIndicesPlan(indData ?? null);
       } else {
         setSemaforo({ estado: 'NO_DETERMINABLE', valorMinimo: null });
+        setIndicesPlan(null);
       }
     } catch (e) {
       setError((e as Error).message);
       setSemaforo({ estado: 'NO_DETERMINABLE', valorMinimo: null });
+      setIndicesPlan(null);
     } finally {
       setCargando(false);
       setCargandoSemaforo(false);
@@ -642,6 +653,63 @@ function TableroPlanInner() {
       {error && !cargando && (
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
           {error}
+        </div>
+      )}
+
+      {/* ── Indicadores del Plan ─────────────────────────────────────────── */}
+      {(cargandoSemaforo || indicesPlan) && (
+        <div className="mt-6">
+          <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-3">
+            Indicadores del Plan
+          </h2>
+          {cargandoSemaforo ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[0, 1].map(i => (
+                <div key={i} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+                  <div className="h-3 w-24 bg-slate-100 rounded animate-pulse mb-3" />
+                  <div className="h-8 w-16 bg-slate-100 rounded animate-pulse mb-2" />
+                  <div className="h-2 w-full bg-slate-100 rounded-full animate-pulse" />
+                </div>
+              ))}
+            </div>
+          ) : indicesPlan ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <TarjetaIndicador
+                titulo="Completitud"
+                descripcion="Avance de programas y responsables de cátedra"
+                valor={indicesPlan.completitud.valor}
+                estadoCalculo={indicesPlan.completitud.estadoCalculo}
+                color="blue"
+                detalles={[
+                  { label: 'Avance de Programas (AP)', valor: indicesPlan.completitud.ap },
+                  { label: 'Responsables de Cátedra (RC)', valor: indicesPlan.completitud.rc },
+                ]}
+                meta={[
+                  `${indicesPlan.completitud.totalMaterias} asignatura${indicesPlan.completitud.totalMaterias !== 1 ? 's' : ''}`,
+                  indicesPlan.completitud.materiasSinPrograma > 0
+                    ? `${indicesPlan.completitud.materiasSinPrograma} sin programa`
+                    : null,
+                  `${indicesPlan.completitud.materiasConResponsable} con responsable`,
+                ].filter(Boolean) as string[]}
+              />
+              <TarjetaIndicador
+                titulo="Consistencia"
+                descripcion="Ausencia de alertas regulatorias (R-09, R-13, R-14)"
+                valor={indicesPlan.consistencia.valor}
+                estadoCalculo={indicesPlan.consistencia.estadoCalculo}
+                color="emerald"
+                detalles={[
+                  { label: 'Alertas ALTA (AA)', valor: indicesPlan.consistencia.aa, inverted: true },
+                  { label: 'Alertas MEDIA (AM)', valor: indicesPlan.consistencia.am, inverted: true },
+                ]}
+                meta={
+                  indicesPlan.consistencia.estadoCalculo === 'NO_DETERMINABLE'
+                    ? ['Sin acceso a indicadores de autoevaluación']
+                    : []
+                }
+              />
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -886,6 +954,89 @@ function TableroPlanInner() {
         )}
       </div>
 
+    </div>
+  );
+}
+
+// ── TarjetaIndicador ─────────────────────────────────────────────────────────
+
+function TarjetaIndicador({
+  titulo, descripcion, valor, estadoCalculo, color, detalles, meta,
+}: {
+  titulo: string;
+  descripcion: string;
+  valor: number | null;
+  estadoCalculo: string;
+  color: 'blue' | 'emerald';
+  detalles: { label: string; valor: number | null; inverted?: boolean }[];
+  meta: string[];
+}) {
+  const noDeterminable = estadoCalculo === 'NO_DETERMINABLE';
+  const noAplica       = estadoCalculo === 'NO_APLICA';
+
+  const pct        = valor ?? 0;
+  const colorBg    = color === 'blue'  ? 'bg-[#0f4c81]'    : 'bg-emerald-600';
+  const colorText  = color === 'blue'  ? 'text-[#0f4c81]'  : 'text-emerald-600';
+  const colorTrack = color === 'blue'  ? 'bg-[#0f4c81]/10' : 'bg-emerald-50';
+
+  function nivelLabel(v: number) {
+    if (v >= 80) return { label: 'Óptimo',       cls: 'text-emerald-600 bg-emerald-50 border-emerald-200' };
+    if (v >= 50) return { label: 'En desarrollo', cls: 'text-amber-600  bg-amber-50  border-amber-200'  };
+    return        { label: 'Inicial',       cls: 'text-red-600    bg-red-50    border-red-200'    };
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{titulo}</p>
+        {!noDeterminable && !noAplica && valor !== null && (
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${nivelLabel(pct).cls}`}>
+            {nivelLabel(pct).label}
+          </span>
+        )}
+      </div>
+      <p className="text-[11px] text-slate-400 mb-3">{descripcion}</p>
+
+      {noDeterminable ? (
+        <p className="text-xs text-slate-400 italic">No determinable para este rol</p>
+      ) : noAplica ? (
+        <p className="text-xs text-slate-400 italic">No aplica (plan sin asignaturas)</p>
+      ) : valor === null ? (
+        <p className="text-xs text-slate-400 italic">Sin datos</p>
+      ) : (
+        <>
+          <div className="flex items-end gap-2 mb-2">
+            <p className={`text-3xl font-extrabold tabular-nums leading-none ${colorText}`}>{valor}</p>
+            <span className="text-lg font-bold text-slate-400 mb-0.5">%</span>
+          </div>
+          <div className={`w-full rounded-full h-2 ${colorTrack} mb-4`}>
+            <div
+              className={`h-2 rounded-full transition-all duration-500 ${colorBg}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            {detalles.map(d => (
+              <div key={d.label} className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500">{d.label}</span>
+                <span className={`text-[11px] font-semibold tabular-nums ${
+                  d.valor === null ? 'text-slate-400' :
+                  d.inverted
+                    ? (d.valor === 0 ? 'text-emerald-600' : d.valor <= 2 ? 'text-amber-600' : 'text-red-600')
+                    : colorText
+                }`}>
+                  {d.valor === null ? '—' : d.inverted ? d.valor : `${d.valor}%`}
+                </span>
+              </div>
+            ))}
+          </div>
+          {meta.length > 0 && (
+            <p className="text-[10px] text-slate-400 mt-3 border-t border-slate-100 pt-2">
+              {meta.join(' · ')}
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }
