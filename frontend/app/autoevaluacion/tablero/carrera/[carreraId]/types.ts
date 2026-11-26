@@ -314,6 +314,22 @@ export interface PosgradoTipoItem {
   docentes: number;
 }
 
+/** Desglose de docentes por máximo nivel de posgrado CONEAU (MOD-AUT-CP-POS-01). */
+export interface DesglosePosgradoResponse {
+  doctorado: number;
+  maestria: number;
+  especializacion: number;
+}
+
+/** Desglose de designaciones académicas elegibles por tipo CONEAU (MOD-AUT-CP-DES-02). */
+export interface DesgloseDesignacionResponse {
+  regular:    { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
+  interina:   { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
+  contratado: { cantidad: number; porcentaje: number };
+  /** Denominador: total de designaciones clasificadas elegibles. */
+  totalDesignaciones: number;
+}
+
 /** Bloque "Condiciones del plantel" CONEAU (FSD §9.2, B-03). */
 export interface CondicionesPlantellResponse {
   totalDocentes: number;
@@ -332,6 +348,10 @@ export interface CondicionesPlantellResponse {
   dedicacionConeau?: DedicacionConeauItem[];
   /** Distribución por nivel máximo de posgrado CONEAU (D-06). Solo docentes clasificados. Presente en respuestas ≥ v2.3. */
   distribucionPosgrado?: PosgradoTipoItem[];
+  /** Desglose por máximo nivel de posgrado CONEAU (MOD-AUT-CP-POS-01). Presente en respuestas ≥ v2.6. */
+  desglosePosgrado?: DesglosePosgradoResponse;
+  /** Desglose por tipo de designación CONEAU (MOD-AUT-CP-DES-01). Presente en respuestas ≥ v2.7. */
+  desgloseDesignacion?: DesgloseDesignacionResponse;
   estadoCalculo: EstadoCalculo;
 }
 
@@ -345,6 +365,19 @@ export interface FpResumenPlan {
   conDatosHistoricos: number;
   sumaHsHistorico: number;
   sinDatos: number;
+}
+
+// ── Semáforo del Plantel Docente (MOD-AUT-SEMCARR-01) ─────────────────────────
+
+export type EstadoSemaforoPlantel = 'EN_ORDEN' | 'A_REVISAR' | 'REQUIERE_ACCION' | 'NO_DETERMINABLE';
+
+/** Semáforo del Plantel Docente. S_plantel = min(IP-10, % fichas En Orden). */
+export interface SemaforoPlantel {
+  estado: EstadoSemaforoPlantel;
+  /** min(ip10.puntaje, porcentajeFichasEnOrden). null cuando NO_DETERMINABLE. */
+  valorMinimo: number | null;
+  /** round(fichasEnOrden / totalDocentes × 100). null cuando NO_DETERMINABLE. */
+  porcentajeFichasEnOrden: number | null;
 }
 
 export interface TablroCarreraResponse {
@@ -373,6 +406,8 @@ export interface TablroCarreraResponse {
   condicionesPlantell?: CondicionesPlantellResponse;
   /** FP por plan (D07). Presente en ejecuciones ≥ v2.2. */
   fpPorPlan?: FpResumenPlan[];
+  /** Semáforo del Plantel Docente (SEMCARR-01). Presente en ejecuciones ≥ v2.5. */
+  semaforoPlantel?: SemaforoPlantel;
   estadoGeneralCalculo: EstadoCalculo;
 }
 

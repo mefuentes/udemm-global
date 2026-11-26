@@ -12,11 +12,12 @@ import type {
   DedicacionConeauItem,
   DedicacionTipoItem,
   DistribucionSemaforosCarrera,
+  EstadoSemaforoPlantel,
   FilaAuditoriaDedicacion,
-  FpResumenPlan,
   JerarquiaCargoItem,
   JerarquiaDetalleDto,
-  PosgradoTipoItem,
+  DesglosePosgradoResponse,
+  DesgloseDesignacionResponse,
   DocenteAccionRequerida,
   DocenteAlertaR10,
   DocenteAlertaR12,
@@ -32,6 +33,7 @@ import type {
   ResultadoR10,
   ResultadoR12,
   SemaforoDocente,
+  SemaforoPlantel,
   SubindicadorAR,
   TablroCarreraResponse,
   TotalesListadoDocentes,
@@ -78,6 +80,36 @@ function EstadoBadge({ ec }: { ec: EstadoCalculo }) {
   return (
     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${estadoCls(ec)}`}>
       {estadoLabel(ec)}
+    </span>
+  );
+}
+
+// ── Semáforo del Plantel Docente ─────────────────────────────────────────────
+
+const SEMAFORO_PLANTEL_CONFIG: Record<EstadoSemaforoPlantel, { label: string; dot: string; badge: string }> = {
+  EN_ORDEN:        { label: 'En orden',       dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  A_REVISAR:       { label: 'A revisar',       dot: 'bg-amber-400',   badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+  REQUIERE_ACCION: { label: 'Requiere acción', dot: 'bg-red-500',     badge: 'bg-red-50 text-red-700 border-red-200' },
+  NO_DETERMINABLE: { label: 'No determinable', dot: 'bg-slate-400',   badge: 'bg-slate-100 text-slate-500 border-slate-200' },
+};
+
+function SemaforoPlantelBadge({ semaforo, cargando = false }: {
+  semaforo: SemaforoPlantel;
+  cargando?: boolean;
+}) {
+  if (cargando) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border bg-slate-100 text-slate-500 border-slate-200">
+        <IcSpinner sm />
+        Calculando…
+      </span>
+    );
+  }
+  const cfg = SEMAFORO_PLANTEL_CONFIG[semaforo.estado];
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${cfg.badge}`}>
+      <span className={`w-2 h-2 rounded-full flex-shrink-0 ${cfg.dot}`} />
+      {cfg.label}
     </span>
   );
 }
@@ -343,98 +375,116 @@ function TarjetaIP04({ ip04 }: { ip04: ResultadoIP04 }) {
   );
 }
 
-// ── IP-05 / IP-06 / IP-07: Condiciones del plantel (indicadores explícitos) ───
+// ── Indicadores del Plantel Docente (IP-09 + IP-10) ──────────────────────────
 
-type ResultadoIPPorcentaje = {
-  porcentaje: number | null;
-  totalDocentes: number;
-  estadoCalculo: EstadoCalculo;
-};
-
-function TarjetaIPPorcentaje({
-  codigo, titulo, conteoLabel, conteo, datos,
+function TarjetaPlantelIndicador({
+  titulo, valor, estadoCalculo, detalles, nota,
 }: {
-  codigo: string;
   titulo: string;
-  conteoLabel: string;
-  conteo: number;
-  datos: ResultadoIPPorcentaje;
+  valor: number | null;
+  estadoCalculo: EstadoCalculo;
+  detalles: { label: string; valor: number; destaca?: boolean }[];
+  nota?: string;
 }) {
-  const ec = datos.estadoCalculo;
-  const pct = datos.porcentaje;
+  const noAplica = estadoCalculo === 'NO_APLICA';
+  const noDetm   = estadoCalculo === 'NO_DETERMINABLE';
+
+  const colorText = valor === null ? 'text-slate-400' :
+                    valor >= 90 ? 'text-emerald-600' :
+                    valor >= 60 ? 'text-amber-600' :
+                    'text-red-600';
+  const barColor  = valor === null ? '#94a3b8' :
+                    valor >= 90 ? '#10b981' :
+                    valor >= 60 ? '#f59e0b' :
+                    '#ef4444';
+  const nivel = valor === null ? null :
+                valor >= 90 ? { label: 'Óptimo',       cls: 'text-emerald-600 bg-emerald-50 border-emerald-200' } :
+                valor >= 60 ? { label: 'En desarrollo', cls: 'text-amber-600  bg-amber-50  border-amber-200'  } :
+                              { label: 'Inicial',       cls: 'text-red-600    bg-red-50    border-red-200'    };
+
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-      <EtiquetaIndicador codigo={codigo} titulo={titulo} />
-      {ec === 'NO_APLICA' ? (
-        <div className="p-3 rounded-lg bg-sky-50 border border-sky-200">
-          <p className="text-xs text-sky-700">Sin docentes activos con asignación aprobada. No aplica.</p>
-        </div>
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{titulo}</p>
+        {nivel && (
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${nivel.cls}`}>
+            {nivel.label}
+          </span>
+        )}
+      </div>
+
+      {noAplica ? (
+        <p className="text-xs text-sky-700 bg-sky-50 border border-sky-200 rounded-lg p-3 mt-2">Sin plantel activo. No aplica la evaluación.</p>
+      ) : noDetm ? (
+        <p className="text-xs text-slate-400 italic mt-2">No determinable para este indicador</p>
+      ) : valor === null ? (
+        <p className="text-xs text-slate-400 italic mt-2">Sin datos</p>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-lg px-3 py-3 border border-[#0f4c81]/15 bg-[#0f4c81]/5 text-center">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#0f4c81]/60 mb-0.5 leading-tight">
-                {conteoLabel}
-              </p>
-              <p className="text-2xl font-bold tabular-nums text-[#0f4c81]">{conteo}</p>
-            </div>
-            <Metrica label="Total plantel" valor={datos.totalDocentes} />
-            <Metrica label="Porcentaje" valor={pct !== null ? `${pct}%` : '—'} destaca />
+          <div className="flex items-end gap-2 mb-2">
+            <p className={`text-3xl font-extrabold tabular-nums leading-none ${colorText}`}>{valor}</p>
+            <span className="text-lg font-bold text-slate-400 mb-0.5">%</span>
           </div>
-          {pct !== null && (
-            <div className="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-              <div className="h-full rounded-full bg-[#0f4c81]/60" style={{ width: `${pct}%` }} />
-            </div>
+          <div className="w-full rounded-full h-2 bg-slate-100 mb-4">
+            <div
+              className="h-2 rounded-full transition-all duration-500"
+              style={{ width: `${valor}%`, backgroundColor: barColor }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            {detalles.map(d => (
+              <div key={d.label} className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500">{d.label}</span>
+                <span className={`text-[11px] font-semibold tabular-nums ${d.destaca ? 'text-red-600' : 'text-slate-700'}`}>
+                  {d.valor}
+                </span>
+              </div>
+            ))}
+          </div>
+          {nota && (
+            <p className="text-[10px] text-slate-400 mt-3 border-t border-slate-100 pt-2">{nota}</p>
           )}
-          <div className="flex justify-end mt-2">
-            <EstadoBadge ec={ec} />
-          </div>
         </>
+      )}
+      {!noAplica && (
+        <div className="flex justify-end mt-2">
+          <EstadoBadge ec={estadoCalculo} />
+        </div>
       )}
     </div>
   );
 }
 
-// ── IP-10: Consistencia del plantel docente ───────────────────────────────────
-
-function TarjetaIP10({ ip10 }: { ip10: ResultadoIP10 }) {
-  const ec = ip10.estadoCalculo;
-  const puntaje = ip10.puntaje;
-  const colorPuntaje =
-    puntaje >= 80 ? 'text-emerald-700' :
-    puntaje >= 50 ? 'text-amber-700' :
-    'text-red-700';
+function SeccionIndicadoresPlantel({ ip09, ip10 }: { ip09: ResultadoIP09; ip10: ResultadoIP10 }) {
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-      <EtiquetaIndicador codigo="IP-10" titulo="Consistencia del plantel docente" />
-      {ec === 'NO_APLICA' ? (
-        <p className="text-xs text-sky-700 bg-sky-50 border border-sky-200 rounded-lg p-3">Sin plantel activo. No aplica la evaluación.</p>
-      ) : (
-        <>
-          <div className="flex items-center gap-4 mb-3">
-            <div className="text-center flex-shrink-0">
-              <p className={`text-4xl font-black tabular-nums ${colorPuntaje}`}>{puntaje}</p>
-              <p className="text-[10px] text-slate-400 mt-0.5">/ 100</p>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1">
-              <Metrica label="Alertas ALTA (A)" valor={ip10.componenteA} destaca={ip10.componenteA > 0} />
-              <Metrica label="Alertas MEDIA (M)" valor={ip10.componenteM} destaca={ip10.componenteM > 0} />
-              <Metrica label="R-03 tope" valor={ip10.alertasR03} destaca={ip10.alertasR03 > 0} />
-              <Metrica label="R-04 penalizables" valor={ip10.alertasR04Penalizables} destaca={ip10.alertasR04Penalizables > 0} />
-              <Metrica label="R-07 sobreasign." valor={ip10.alertasR07} destaca={ip10.alertasR07 > 0} />
-            </div>
-          </div>
-          <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-            <p className="text-[11px] text-slate-500">
-              Promedio de <span className="font-mono">max(0, 100 − 25×A_d − 10×M_d)</span> por docente.
-              A_d: 1 si R-03 + 1 si R-04 (excluye excepción C4). M_d: 1 si R-07 sobreasignado.
-            </p>
-          </div>
-          <div className="flex justify-end mt-2">
-            <EstadoBadge ec={ec} />
-          </div>
-        </>
-      )}
+    <div>
+      <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-3">
+        Indicadores del Plantel Docente
+      </h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <TarjetaPlantelIndicador
+          titulo="IP-09 Completitud promedio del plantel"
+          valor={ip09.completitudPromedio}
+          estadoCalculo={ip09.estadoCalculo}
+          detalles={[
+            { label: 'Docentes evaluados', valor: ip09.totalDocentes },
+          ]}
+          nota="completitud_i = 25 × (C1 + C2 + C3 + C4). C1: datos personales · C2: título de grado · C3: área disciplinar · C4: cargo vigente."
+        />
+        <TarjetaPlantelIndicador
+          titulo="IP-10 Consistencia del plantel docente"
+          valor={ip10.estadoCalculo !== 'NO_APLICA' ? ip10.puntaje : null}
+          estadoCalculo={ip10.estadoCalculo}
+          detalles={[
+            { label: 'Alertas ALTA (A)',    valor: ip10.componenteA,            destaca: ip10.componenteA > 0 },
+            { label: 'Alertas MEDIA (M)',   valor: ip10.componenteM,            destaca: ip10.componenteM > 0 },
+            { label: 'R-03 tope',           valor: ip10.alertasR03,             destaca: ip10.alertasR03 > 0 },
+            { label: 'R-04 penalizables',   valor: ip10.alertasR04Penalizables, destaca: ip10.alertasR04Penalizables > 0 },
+            { label: 'R-07 sobreasign.',    valor: ip10.alertasR07,             destaca: ip10.alertasR07 > 0 },
+          ]}
+          nota="Promedio de max(0, 100 − 25×A_d − 10×M_d) por docente. A_d: R-03 + R-04 (excl. C4). M_d: R-07."
+        />
+      </div>
     </div>
   );
 }
@@ -595,73 +645,6 @@ function TarjetaR12({ r12 }: { r12: ResultadoR12 }) {
   );
 }
 
-// ── IP-09: Completitud promedio del plantel ───────────────────────────────────
-
-function TarjetaIP09({ ip09 }: { ip09: ResultadoIP09 }) {
-  const ec = ip09.estadoCalculo;
-  const pct = ip09.completitudPromedio;
-
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-      <EtiquetaIndicador codigo="IP-09" titulo="Completitud promedio del plantel" />
-
-      {ec === 'NO_APLICA' ? (
-        <div className="p-3 rounded-lg bg-sky-50 border border-sky-200">
-          <p className="text-xs text-sky-700">
-            Sin docentes activos con asignaciones aprobadas. No aplica la evaluación.
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-2">
-            {/* Completitud promedio — métrica principal */}
-            <div className="rounded-lg px-3 py-3 border border-[#0f4c81]/15 bg-[#0f4c81]/5 text-center col-span-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#0f4c81]/60 mb-0.5 leading-tight">
-                Completitud promedio
-              </p>
-              <p className="text-2xl font-bold tabular-nums text-[#0f4c81]">
-                {pct !== null ? `${pct}%` : '—'}
-              </p>
-              <p className="text-[9px] text-slate-400 mt-0.5">sobre 100%</p>
-            </div>
-            <Metrica label="Docentes evaluados" valor={ip09.totalDocentes} />
-          </div>
-
-          {pct !== null && (
-            <div className="mt-3">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] text-slate-400">0%</span>
-                <span className="text-[10px] text-slate-400">100%</span>
-              </div>
-              <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${pct}%`,
-                    backgroundColor: pct >= 90 ? '#10b981' : pct >= 60 ? '#f59e0b' : '#ef4444',
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          <div className="mt-2 pt-2 border-t border-slate-100">
-            <p className="text-[10px] text-slate-400 leading-relaxed">
-              C1 = datos personales (sexo, f. nacimiento, CUIT, Depto/Partido) ·
-              C2 = título de grado · C3 = área disciplinar · C4 = cargo vigente (siempre 1).
-              completitud_i = 25 × (C1 + C2 + C3 + C4).
-            </p>
-          </div>
-
-          <div className="flex justify-end mt-2">
-            <EstadoBadge ec={ec} />
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
 // ── IP-13: Docentes sobreasignados ────────────────────────────────────────────
 
 function TarjetaIP13({ ip13 }: { ip13: ResultadoIP13 }) {
@@ -772,63 +755,6 @@ function TarjetaIP13({ ip13 }: { ip13: ResultadoIP13 }) {
   );
 }
 
-// ── Formación Práctica por plan (D07) ────────────────────────────────────────
-
-function PanelFpPorPlan({ planes }: { planes: FpResumenPlan[] }) {
-  const tieneNuevo = planes.some(p => p.conDatosNuevos > 0);
-  const tieneHistorico = planes.some(p => p.conDatosHistoricos > 0);
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div>
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Formación Práctica</p>
-          <p className="text-sm font-bold text-slate-800 mt-0.5">Sumatoria por plan de estudios</p>
-        </div>
-        {(tieneNuevo || tieneHistorico) && (
-          <div className="flex gap-2 flex-wrap justify-end">
-            {tieneNuevo && (
-              <span className="text-[10px] px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">Nuevo</span>
-            )}
-            {tieneHistorico && (
-              <span className="text-[10px] px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded">Histórico</span>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="space-y-3">
-        {planes.map(plan => (
-          <div key={plan.planEstudioId} className="rounded-lg border border-slate-100 p-3">
-            <p className="text-[11px] font-semibold text-slate-700 mb-2 truncate">{plan.planNombre}</p>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-              {plan.conDatosNuevos > 0 && (
-                <>
-                  <span className="text-slate-500">Hs FP nuevas ({plan.conDatosNuevos} materias)</span>
-                  <span className="font-semibold text-emerald-700 text-right">{plan.sumaHsNuevo} hs</span>
-                </>
-              )}
-              {plan.conDatosHistoricos > 0 && (
-                <>
-                  <span className="text-slate-500">Hs FP históricas ({plan.conDatosHistoricos} materias)</span>
-                  <span className="font-semibold text-amber-700 text-right">{plan.sumaHsHistorico} hs</span>
-                </>
-              )}
-              {plan.sinDatos > 0 && (
-                <>
-                  <span className="text-slate-400">Sin datos FP</span>
-                  <span className="text-slate-400 text-right">{plan.sinDatos} materias</span>
-                </>
-              )}
-              {plan.conDatosNuevos === 0 && plan.conDatosHistoricos === 0 && plan.sinDatos === 0 && (
-                <span className="text-slate-300 italic col-span-2">Sin materias activas</span>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // ── Condiciones del plantel — CONEAU (B-03) ───────────────────────────────────
 
 function BarraIndicador({ valor, pct, color = 'bg-[#0f4c81]/60' }: { valor: number; pct: number; color?: string }) {
@@ -851,6 +777,43 @@ function FilaCP({ label, valor, pct, color }: { label: string; valor: number; pc
     <div>
       <span className="text-[11px] text-slate-600 block mb-0.5">{label}</span>
       <BarraIndicador valor={valor} pct={pct} color={color} />
+    </div>
+  );
+}
+
+function FilaCPSubitem({ label, valor }: { label: string; valor: number }) {
+  return (
+    <div className="flex items-center gap-2 pl-3 border-l-2 border-slate-100">
+      <span className="text-[10px] text-slate-500 flex-1">{label}</span>
+      <span className="text-[10px] font-semibold text-slate-600 tabular-nums">{valor}</span>
+    </div>
+  );
+}
+
+function DesglosePosgrado({ desglose }: { desglose: DesglosePosgradoResponse }) {
+  return (
+    <div className="space-y-1 mt-1.5">
+      <FilaCPSubitem label="Doctorado"       valor={desglose.doctorado} />
+      <FilaCPSubitem label="Maestría"        valor={desglose.maestria} />
+      <FilaCPSubitem label="Especialización" valor={desglose.especializacion} />
+    </div>
+  );
+}
+
+function DesgloseDesignacion({ desglose }: { desglose: DesgloseDesignacionResponse }) {
+  return (
+    <div className="space-y-1 mt-1.5">
+      <FilaCPSubitem label="Rentado"    valor={desglose.regular.rentado} />
+      <FilaCPSubitem label="Ad Honorem" valor={desglose.regular.adHonorem} />
+    </div>
+  );
+}
+
+function DesgloseDesignacionInterina({ desglose }: { desglose: DesgloseDesignacionResponse }) {
+  return (
+    <div className="space-y-1 mt-1.5">
+      <FilaCPSubitem label="Rentado"    valor={desglose.interina.rentado} />
+      <FilaCPSubitem label="Ad Honorem" valor={desglose.interina.adHonorem} />
     </div>
   );
 }
@@ -881,7 +844,7 @@ function PanelCondicionesPlantell({ cp }: { cp: CondicionesPlantellResponse }) {
       <div className="flex items-center gap-2 mb-4">
         <span className="text-[11px] font-bold font-mono bg-[#0f4c81]/8 text-[#0f4c81] px-2 py-0.5 rounded border border-[#0f4c81]/10">CP</span>
         <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-          Condiciones del plantel — CONEAU
+          Condiciones del plantel
         </span>
         <span className="ml-auto">
           <EstadoBadge ec={cp.estadoCalculo} />
@@ -897,12 +860,15 @@ function PanelCondicionesPlantell({ cp }: { cp: CondicionesPlantellResponse }) {
             Formación ({cp.totalDocentes} docentes)
           </p>
           <FilaCP label="Con posgrado"      valor={cp.conPosgrado}      pct={pct(cp.conPosgrado)} />
+          {cp.desglosePosgrado && (
+            <DesglosePosgrado desglose={cp.desglosePosgrado} />
+          )}
           <FilaCP label="Con investigación" valor={cp.conInvestigacion} pct={pct(cp.conInvestigacion)} />
 
           {/* Dedicación CONEAU */}
           {cp.dedicacionConeau && cp.dedicacionConeau.length > 0 && (
             <div className="pt-2 border-t border-slate-100">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">Dedicación CONEAU</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">Dedicación</p>
               <div className="space-y-1.5">
                 {cp.dedicacionConeau.map((item: DedicacionConeauItem) => (
                   <div key={item.categoria} className="flex items-center gap-2">
@@ -919,35 +885,29 @@ function PanelCondicionesPlantell({ cp }: { cp: CondicionesPlantellResponse }) {
             </div>
           )}
 
-          {/* Nivel de posgrado CONEAU */}
-          {cp.distribucionPosgrado && cp.distribucionPosgrado.length > 0 && (
-            <div className="pt-2 border-t border-slate-100">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">Nivel de posgrado CONEAU</p>
-              <div className="space-y-1.5">
-                {cp.distribucionPosgrado.map((item: PosgradoTipoItem) => (
-                  <div key={item.tipo} className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-600 flex-1 truncate">
-                      {item.tipo.charAt(0) + item.tipo.slice(1).toLowerCase()}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-700 tabular-nums whitespace-nowrap">{item.docentes}</span>
-                    <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full bg-violet-400" style={{ width: `${pct(item.docentes)}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Bloque B — Designación */}
         <div className="space-y-2">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">
-            Designación
+            Designación{cp.desgloseDesignacion ? ` (${cp.desgloseDesignacion.totalDesignaciones} designaciones)` : ''}
           </p>
-          <FilaCP label="Con designación regular"  valor={cp.conDesignacionRegular}        pct={pct(cp.conDesignacionRegular)}        color="bg-emerald-500/60" />
-          <FilaCP label="Con designación interina" valor={cp.conDesignacionInterina ?? 0}  pct={pct(cp.conDesignacionInterina ?? 0)}  color="bg-amber-500/60" />
-
+          <FilaCP label="Con designación regular"  valor={cp.desgloseDesignacion?.regular.cantidad  ?? cp.conDesignacionRegular}        pct={cp.desgloseDesignacion ? cp.desgloseDesignacion.regular.porcentaje  : pct(cp.conDesignacionRegular)}        color="bg-emerald-500/60" />
+          {cp.desgloseDesignacion && (
+            <DesgloseDesignacion desglose={cp.desgloseDesignacion} />
+          )}
+          <FilaCP label="Con designación interina" valor={cp.desgloseDesignacion?.interina.cantidad ?? (cp.conDesignacionInterina ?? 0)}  pct={cp.desgloseDesignacion ? cp.desgloseDesignacion.interina.porcentaje : pct(cp.conDesignacionInterina ?? 0)}  color="bg-amber-500/60" />
+          {cp.desgloseDesignacion && (
+            <DesgloseDesignacionInterina desglose={cp.desgloseDesignacion} />
+          )}
+          {cp.desgloseDesignacion && (
+            <FilaCP label="Contratado" valor={cp.desgloseDesignacion.contratado.cantidad} pct={cp.desgloseDesignacion.contratado.porcentaje} color="bg-sky-500/60" />
+          )}
+          {cp.desgloseDesignacion && (
+            <p className="text-[9px] text-slate-400 italic mt-1">
+              Se contabilizan las designaciones correspondientes a la carrera evaluada, independientemente de la cantidad de docentes.
+            </p>
+          )}
         </div>
       </div>
 
@@ -1054,25 +1014,25 @@ function PanelDistribucionSemaforos({ dist }: { dist: DistribucionSemaforosCarre
 
       {/* Barra proporcional */}
       <div className="flex h-4 rounded-full overflow-hidden mb-4 border border-slate-100">
-        {dist.verde    > 0 && <div style={{ width: `${pctV}%` }} className="bg-emerald-500 flex-shrink-0" title={`VERDE: ${dist.verde}`} />}
-        {dist.amarillo > 0 && <div style={{ width: `${pctA}%` }} className="bg-amber-400 flex-shrink-0"   title={`AMARILLO: ${dist.amarillo}`} />}
-        {dist.rojo     > 0 && <div style={{ width: `${pctR}%` }} className="bg-red-500 flex-shrink-0"     title={`ROJO: ${dist.rojo}`} />}
+        {dist.verde    > 0 && <div style={{ width: `${pctV}%` }} className="bg-emerald-500 flex-shrink-0" title={`EN ORDEN: ${dist.verde}`} />}
+        {dist.amarillo > 0 && <div style={{ width: `${pctA}%` }} className="bg-amber-400 flex-shrink-0"   title={`A REVISAR: ${dist.amarillo}`} />}
+        {dist.rojo     > 0 && <div style={{ width: `${pctR}%` }} className="bg-red-500 flex-shrink-0"     title={`REQUIEREN ACCIÓN: ${dist.rojo}`} />}
       </div>
 
       {/* Tarjetas de conteo */}
       <div className="grid grid-cols-3 gap-3">
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-center">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-600 mb-1">VERDE</p>
+          <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-600 mb-1">EN ORDEN</p>
           <p className="text-2xl font-black tabular-nums text-emerald-700">{dist.verde}</p>
           <p className="text-[9px] text-emerald-500 mt-0.5">{pctV}%</p>
         </div>
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-center">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-amber-600 mb-1">AMARILLO</p>
+          <p className="text-[10px] font-bold uppercase tracking-wide text-amber-600 mb-1">A REVISAR</p>
           <p className="text-2xl font-black tabular-nums text-amber-700">{dist.amarillo}</p>
           <p className="text-[9px] text-amber-500 mt-0.5">{pctA}%</p>
         </div>
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-center">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-red-600 mb-1">ROJO</p>
+          <p className="text-[10px] font-bold uppercase tracking-wide text-red-600 mb-1">REQUIEREN ACCIÓN</p>
           <p className="text-2xl font-black tabular-nums text-red-700">{dist.rojo}</p>
           <p className="text-[9px] text-red-500 mt-0.5">{pctR}%</p>
         </div>
@@ -1080,11 +1040,11 @@ function PanelDistribucionSemaforos({ dist }: { dist: DistribucionSemaforosCarre
 
       <p className="mt-3 text-[10px] text-slate-400">
         Semáforo por docente: min(completitud_i, consistencia_i).
-        <span className="font-semibold text-emerald-600"> VERDE ≥90</span>
+        <span className="font-semibold text-emerald-600"> EN ORDEN ≥90</span>
         <span className="mx-1">·</span>
-        <span className="font-semibold text-amber-600">AMARILLO 60–89</span>
+        <span className="font-semibold text-amber-600">A REVISAR 60–89</span>
         <span className="mx-1">·</span>
-        <span className="font-semibold text-red-600">ROJO &lt;60</span>
+        <span className="font-semibold text-red-600">REQUIEREN ACCIÓN &lt;60</span>
       </p>
     </div>
   );
@@ -1106,7 +1066,7 @@ const FILTRO_LABELS: Record<FiltroListado, string> = {
   todos:           'Todos',
   conAlertas:      'Con alertas',
   sobreasignados:  'Sobre-asignados',
-  bajaDedicacion:  'Dedicación < P-02',
+  bajaDedicacion:  'Dedicación Mínima',
   fichaIncompleta: 'Ficha docente incompleta',
 };
 
@@ -1693,10 +1653,6 @@ function TablroCarreraInner() {
   const ip01 = dato?.ip01;
   const ip02 = dato?.ip02;
   const ip04 = dato?.ip04;
-  const ip05 = dato?.ip05;
-  const ip06 = dato?.ip06;
-  const ip07 = dato?.ip07;
-  const ip08 = dato?.ip08;
   const ip09 = dato?.ip09;
   const ip10 = dato?.ip10;
   const ip13 = dato?.ip13;
@@ -1722,8 +1678,12 @@ function TablroCarreraInner() {
           <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-1">
             MOD-AUT · Cuerpo Académico (Carrera)
           </p>
-          <h1 className="text-xl font-bold text-slate-800">
+          <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2 flex-wrap">
             {carreraLabel || 'Carrera'}
+            <SemaforoPlantelBadge
+              semaforo={dato?.semaforoPlantel ?? { estado: 'NO_DETERMINABLE', valorMinimo: null, porcentajeFichasEnOrden: null }}
+              cargando={cargando}
+            />
           </h1>
           {dato && (
             <p className="mt-1 text-[11px] text-slate-400">
@@ -1822,8 +1782,11 @@ function TablroCarreraInner() {
       )}
 
       {/* Indicadores */}
-      {dato && ip01 && ip02 && ip04 && ip08 && ip09 && ip10 && ip13 && r10 && r12 && (
+      {dato && ip01 && ip02 && ip04 && ip09 && ip10 && ip13 && r10 && r12 && (
         <div className="space-y-4">
+
+          {/* INDICADORES DEL PLANTEL DOCENTE — IP-09 + IP-10 */}
+          <SeccionIndicadoresPlantel ip09={ip09} ip10={ip10} />
 
           {/* AR — Acción requerida */}
           {ar && <PanelAccionRequerida ar={ar} carreraId={carreraId} />}
@@ -1831,11 +1794,6 @@ function TablroCarreraInner() {
           {/* CP — Condiciones del plantel CONEAU (B-03) */}
           {dato.condicionesPlantell && (
             <PanelCondicionesPlantell cp={dato.condicionesPlantell} />
-          )}
-
-          {/* FP — Formación Práctica por plan (D07) */}
-          {dato.fpPorPlan && dato.fpPorPlan.length > 0 && (
-            <PanelFpPorPlan planes={dato.fpPorPlan} />
           )}
 
           {/* DS — Distribución de semáforos del plantel (B-04) */}
@@ -1923,44 +1881,6 @@ function TablroCarreraInner() {
           {/* IP-04 — Materias por docente */}
           <TarjetaIP04 ip04={ip04} />
 
-          {/* IP-05 — Docentes con formación de posgrado */}
-          {ip05 && (
-            <TarjetaIPPorcentaje
-              codigo="IP-05"
-              titulo="Docentes con formación de posgrado"
-              conteoLabel="Con posgrado"
-              conteo={ip05.conPosgrado}
-              datos={ip05}
-            />
-          )}
-
-          {/* IP-06 — Docentes con actividad de investigación */}
-          {ip06 && (
-            <TarjetaIPPorcentaje
-              codigo="IP-06"
-              titulo="Docentes con actividad de investigación"
-              conteoLabel="Con investigación"
-              conteo={ip06.conInvestigacion}
-              datos={ip06}
-            />
-          )}
-
-          {/* IP-07 — Docentes con designación regular */}
-          {ip07 && (
-            <TarjetaIPPorcentaje
-              codigo="IP-07"
-              titulo="Docentes con designación regular"
-              conteoLabel="Con desig. regular"
-              conteo={ip07.conDesignacionRegular}
-              datos={ip07}
-            />
-          )}
-
-          {/* IP-09 — Completitud promedio del plantel */}
-          <TarjetaIP09 ip09={ip09} />
-
-          {/* IP-10 — Consistencia del plantel docente */}
-          <TarjetaIP10 ip10={ip10} />
 
           {/* IP-13 — Docentes sobreasignados */}
           <TarjetaIP13 ip13={ip13} />
@@ -1970,63 +1890,6 @@ function TablroCarreraInner() {
 
           {/* R-12 — Campos obligatorios en ficha docente */}
           <TarjetaR12 r12={r12} />
-
-          {/* IP-08 — Relación profesores / auxiliares */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-            <EtiquetaIndicador codigo="IP-08" titulo="Relación profesores / auxiliares" />
-
-            {ip08.estadoCalculo === 'NO_APLICA' ? (
-              <div className="p-3 rounded-lg bg-sky-50 border border-sky-200">
-                <p className="text-xs text-sky-700">
-                  Sin vinculaciones activas en la carrera. No aplica la evaluación.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <Metrica
-                    label="Profesores (P)"
-                    valor={ip08.profesores}
-                  />
-                  <Metrica
-                    label="Auxiliares (A)"
-                    valor={ip08.auxiliares}
-                  />
-                  <div className="rounded-lg px-3 py-2 border border-slate-200 bg-slate-50 text-center">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-0.5 leading-tight">
-                      Relación P : A
-                    </p>
-                    {ip08.ratio !== null ? (
-                      <p className="text-sm font-bold tabular-nums text-[#0f4c81]">
-                        {ip08.ratio} : 1
-                      </p>
-                    ) : (
-                      <p className="text-xs text-slate-500 italic">No calculable</p>
-                    )}
-                  </div>
-                </div>
-
-                {ip08.ratio === null && ip08.auxiliares === 0 && ip08.profesores > 0 && (
-                  <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-200">
-                    <p className="text-[11px] text-amber-700">
-                      No hay cargos auxiliares registrados. La relación P/A no puede calcularse (división por cero).
-                    </p>
-                  </div>
-                )}
-
-                <div className="mt-2 pt-2 border-t border-slate-100">
-                  <p className="text-[10px] text-slate-400 leading-relaxed">
-                    P = Titular, Asociado, Adjunto · A = JTP, Ayudante Graduado, Ayudante No Graduado.
-                    Cargos de gestión y «Otros» no se contabilizan.
-                  </p>
-                </div>
-
-                <div className="flex justify-end mt-2">
-                  <EstadoBadge ec={ip08.estadoCalculo} />
-                </div>
-              </>
-            )}
-          </div>
 
           {/* Nota metodológica */}
           <p className="text-[10px] text-slate-400 text-center">

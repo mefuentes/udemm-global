@@ -8,6 +8,7 @@ import { apiFetch, mensajeErrorHttp } from '@/lib/api';
 import type {
   EvaluacionBloqueIPL05,
   EstadoCalculo,
+  FpResumenPlan,
   MateriaAlertaR14,
   ResultadoR11,
   ResultadoR13,
@@ -190,6 +191,28 @@ function TarjetaR11({ r11 }: { r11: ResultadoR11 }) {
           'bg-sky-50 text-sky-700 border-sky-200'
         }`}>{ec.replace(/_/g, ' ')}</span>
       </div>
+    </div>
+  );
+}
+
+// ── FP: Sumatoria de Formación Práctica por plan (D07) ───────────────────────
+
+function TarjetaFpPlan({ fp }: { fp: FpResumenPlan }) {
+  const tieneNuevo     = fp.conDatosNuevos > 0;
+  const tieneHistorico = fp.conDatosHistoricos > 0;
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-0.5">Formación Práctica</p>
+      <p className="text-sm font-bold text-slate-800 mb-3">Sumatoria por plan de estudios</p>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <Metrica label="Total materias" valor={fp.totalMaterias} />
+        {tieneNuevo     && <Metrica label={`Hs FP nuevas (${fp.conDatosNuevos} mat.)`}       valor={`${fp.sumaHsNuevo} h`} />}
+        {tieneHistorico && <Metrica label={`Hs FP históricas (${fp.conDatosHistoricos} mat.)`} valor={`${fp.sumaHsHistorico} h`} />}
+        {fp.sinDatos > 0 && <Metrica label="Sin datos FP" valor={fp.sinDatos} />}
+      </div>
+      {!tieneNuevo && !tieneHistorico && fp.totalMaterias === 0 && (
+        <p className="mt-2 text-xs text-slate-500">Sin materias activas en el plan.</p>
+      )}
     </div>
   );
 }
@@ -856,8 +879,9 @@ function TableroPlanInner() {
             )}
           </div>
 
-          {/* R-11, R-13, R-14 */}
+          {/* R-11, FP, R-13, R-14 */}
           <TarjetaR11 r11={dato.r11} />
+          {dato.fpResumenPlan && <TarjetaFpPlan fp={dato.fpResumenPlan} />}
           <TarjetaR13 r13={dato.r13} />
           <TarjetaR14 r14={dato.r14} />
 

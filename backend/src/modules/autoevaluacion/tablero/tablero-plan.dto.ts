@@ -1,5 +1,17 @@
 import type { EstadoCalculo } from '../types/estado-calculo.types';
 import type { DatoFaltante } from '../indicadores/indicadores.types';
+
+/** D07: Sumatoria de Formación Práctica para un plan de estudios. */
+export interface FpResumenPlan {
+  planEstudioId: string;
+  planNombre: string;
+  totalMaterias: number;
+  conDatosNuevos: number;
+  sumaHsNuevo: number;
+  conDatosHistoricos: number;
+  sumaHsHistorico: number;
+  sinDatos: number;
+}
 import type { AlertaR02, ParIncierto02 } from '../indicadores/r02.evaluador';
 import type { ResultadoR11 } from '../indicadores/r11.evaluador';
 import type { ResultadoR13 } from '../indicadores/r13.evaluador';
@@ -127,6 +139,8 @@ export interface TablroPlanResponseDto {
   r11: ResultadoR11;
   r13: ResultadoR13;
   r14: ResultadoR14;
+  /** FP sumatoria por plan (D07). Presente en ejecuciones ≥ v2.1. */
+  fpResumenPlan?: FpResumenPlan;
   estadoGeneralCalculo: EstadoCalculo;
   datosFaltantes: DatoFaltante[];
   advertencias: string[];

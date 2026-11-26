@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EstadoCalculo } from '../types/estado-calculo.types';
 import { IndicadoresService } from '../indicadores/indicadores.service';
+import { PrismaService } from '../../../prisma/prisma.service';
 import type { ResultadoR02 } from '../indicadores/r02.evaluador';
 import type { ResultadoR08 } from '../indicadores/r08.evaluador';
 import type { EvaluacionDimension, ResultadoR09 } from '../indicadores/r09.evaluador';
@@ -10,6 +11,7 @@ import type { ResultadoR14 } from '../indicadores/r14.evaluador';
 import type { DatoFaltante, ResultadoIndicador } from '../indicadores/indicadores.types';
 import type {
   EvaluacionBloqueIPL05,
+  FpResumenPlan,
   ResultadoIPL01,
   ResultadoIPL02,
   ResultadoIPL03,
@@ -50,7 +52,10 @@ function estadoParaBloque(ev: EvaluacionDimension, r09Estado: EstadoCalculo): Es
  */
 @Injectable()
 export class TablroPlanService {
-  constructor(private readonly indicadores: IndicadoresService) {}
+  constructor(
+    private readonly indicadores: IndicadoresService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async consultarPlan(
     planEstudioId: string,
@@ -60,14 +65,17 @@ export class TablroPlanService {
     const fechaEvaluacion = new Date();
     const contexto = { usuarioId, rolNombre, planEstudioId, fechaEvaluacion };
 
-    const [r02settled, r08settled, r09settled, r11settled, r13settled, r14settled] =
-      await Promise.allSettled([
-        this.indicadores.evaluar({ codigoIndicador: 'R-02', contexto }),
-        this.indicadores.evaluar({ codigoIndicador: 'R-08', contexto }),
-        this.indicadores.evaluar({ codigoIndicador: 'R-09', contexto }),
-        this.indicadores.evaluar({ codigoIndicador: 'R-11', contexto }),
-        this.indicadores.evaluar({ codigoIndicador: 'R-13', contexto }),
-        this.indicadores.evaluar({ codigoIndicador: 'R-14', contexto }),
+    const [[r02settled, r08settled, r09settled, r11settled, r13settled, r14settled], fpResumenPlan] =
+      await Promise.all([
+        Promise.allSettled([
+          this.indicadores.evaluar({ codigoIndicador: 'R-02', contexto }),
+          this.indicadores.evaluar({ codigoIndicador: 'R-08', contexto }),
+          this.indicadores.evaluar({ codigoIndicador: 'R-09', contexto }),
+          this.indicadores.evaluar({ codigoIndicador: 'R-11', contexto }),
+          this.indicadores.evaluar({ codigoIndicador: 'R-13', contexto }),
+          this.indicadores.evaluar({ codigoIndicador: 'R-14', contexto }),
+        ]),
+        this.calcularFpPlan(planEstudioId),
       ]);
 
     // Re-lanzar errores de autorización inmediatamente antes de derivar indicadores.
@@ -151,6 +159,7 @@ export class TablroPlanService {
       r11: r11Result,
       r13: r13Result,
       r14: r14Result,
+      fpResumenPlan: fpResumenPlan ?? undefined,
       estadoGeneralCalculo,
       datosFaltantes,
       advertencias,
@@ -323,6 +332,91 @@ export class TablroPlanService {
       };
     }
     return r14.valor;
+  }
+
+  /** D07: Sumatoria de Formación Práctica para un único plan de estudios. */
+  private async calcularFpPlan(planEstudioId: string): Promise<FpResumenPlan | null> {
+    const plan = await this.prisma.planEstudio.findUnique({
+      where: { id: planEstudioId },
+      select: {
+        id: true, nombre: true,
+        materias: {
+          where: { estado: 'ACTIVO' },
+          select: {
+            tipoAsignatura: true,
+            programa: {
+              select: {
+                hsFormacionPractica: true,
+                formacionPracticaJson: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!plan) return null;
+
+    const fpDePrograma = (prog: { hsFormacionPractica: number | null; formacionPracticaJson: string | null } | null) => {
+      if (!prog) return null;
+      if (prog.hsFormacionPractica !== null) {
+        return { fuente: 'nuevo' as const, valor: prog.hsFormacionPractica };
+      }
+      if (prog.formacionPracticaJson) {
+        try {
+          const rows: unknown = JSON.parse(prog.formacionPracticaJson);
+          if (Array.isArray(rows)) {
+            const suma = (rows as Array<{ horasClase?: unknown }>).reduce(
+              (acc, r) => acc + (typeof r.horasClase === 'number' ? r.horasClase : 0),
+              0,
+            );
+            return { fuente: 'historico' as const, valor: suma };
+          }
+        } catch { /* fall through */ }
+      }
+      return null;
+    };
+
+    let conDatosNuevos = 0, sumaHsNuevo = 0;
+    let conDatosHistoricos = 0, sumaHsHistorico = 0;
+    let sinDatos = 0;
+
+    const addCount = (fp: { fuente: 'nuevo' | 'historico' }) => {
+      if (fp.fuente === 'nuevo') conDatosNuevos++;
+      else conDatosHistoricos++;
+    };
+    const addSum = (fp: { fuente: 'nuevo' | 'historico'; valor: number }) => {
+      if (fp.fuente === 'nuevo') sumaHsNuevo += fp.valor;
+      else sumaHsHistorico += fp.valor;
+    };
+
+    const noElectivas = plan.materias.filter(m => m.tipoAsignatura?.toUpperCase() !== 'ELECTIVA');
+    const electivas   = plan.materias.filter(m => m.tipoAsignatura?.toUpperCase() === 'ELECTIVA');
+
+    for (const mat of noElectivas) {
+      const fp = fpDePrograma(mat.programa);
+      if (fp) { addCount(fp); addSum(fp); } else sinDatos++;
+    }
+
+    if (electivas.length > 0) {
+      const fpValores: Array<{ fuente: 'nuevo' | 'historico'; valor: number }> = [];
+      for (const e of electivas) {
+        const fp = fpDePrograma(e.programa);
+        if (fp) { addCount(fp); fpValores.push(fp); } else sinDatos++;
+      }
+      if (fpValores.length > 0) {
+        addSum(fpValores.reduce((min, x) => x.valor < min.valor ? x : min));
+      }
+    }
+
+    return {
+      planEstudioId: plan.id,
+      planNombre: plan.nombre,
+      totalMaterias: plan.materias.length,
+      conDatosNuevos, sumaHsNuevo,
+      conDatosHistoricos, sumaHsHistorico,
+      sinDatos,
+    };
   }
 
   private derivarIPL05(

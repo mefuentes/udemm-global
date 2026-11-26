@@ -191,12 +191,20 @@ function makeIndicadoresSvc(
   };
 }
 
+function makePrismaSvc() {
+  return {
+    planEstudio: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+  };
+}
+
 function makeSvc(
   r02: ResultadoIndicador<ResultadoR02> | Error = makeR02Result(),
   r08: ResultadoIndicador<ResultadoR08> | Error = makeR08Result(),
   r09: ResultadoIndicador<ResultadoR09> | Error = makeR09Result(),
 ) {
-  return new TablroPlanService(makeIndicadoresSvc(r02, r08, r09) as any);
+  return new TablroPlanService(makeIndicadoresSvc(r02, r08, r09) as any, makePrismaSvc() as any);
 }
 
 const USR = { usuarioId: 'usr-1', rolNombre: 'SECRETARIA_ACADEMICA' };

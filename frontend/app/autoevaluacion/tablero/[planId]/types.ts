@@ -123,6 +123,20 @@ export interface ResultadoR13 {
   estadoCalculo: EstadoCalculo;
 }
 
+// ── Formación práctica (D07) ──────────────────────────────────────────────────
+
+/** D07: Sumatoria de Formación Práctica para un plan de estudios. */
+export interface FpResumenPlan {
+  planEstudioId: string;
+  planNombre: string;
+  totalMaterias: number;
+  conDatosNuevos: number;
+  sumaHsNuevo: number;
+  conDatosHistoricos: number;
+  sumaHsHistorico: number;
+  sinDatos: number;
+}
+
 // ── R-14 — Horas de formación práctica vs horas totales ───────────────────────
 
 export interface MateriaAlertaR14 {
@@ -157,6 +171,8 @@ export interface TablroPlanResponse {
   r11: ResultadoR11;
   r13: ResultadoR13;
   r14: ResultadoR14;
+  /** FP sumatoria por plan (D07). Presente en ejecuciones ≥ v2.1. */
+  fpResumenPlan?: FpResumenPlan;
   estadoGeneralCalculo: EstadoCalculo;
   datosFaltantes: DatoFaltante[];
   advertencias: string[];

@@ -422,6 +422,22 @@ export interface PosgradoTipoItem {
   docentes: number;
 }
 
+/** Desglose de docentes por máximo nivel de posgrado CONEAU (MOD-AUT-CP-POS-01). */
+export interface DesglosePosgradoDto {
+  doctorado: number;
+  maestria: number;
+  especializacion: number;
+}
+
+/** Desglose de designaciones académicas elegibles por tipo CONEAU (MOD-AUT-CP-DES-02). */
+export interface DesgloseDesignacionDto {
+  regular:    { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
+  interina:   { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
+  contratado: { cantidad: number; porcentaje: number };
+  /** regular.cantidad + interina.cantidad + contratado.cantidad. Denominador de los porcentajes. */
+  totalDesignaciones: number;
+}
+
 /**
  * Categoría de dedicación horaria según CONEAU.
  * NO_DETERMINADA: valor de Docente.dedicacion ausente, vacío o con forma no reconocida.
@@ -437,7 +453,8 @@ export interface DedicacionConeauItem {
 /**
  * Bloque "Condiciones del plantel" para indicadores CONEAU (FSD §9.2, B-03).
  *
- * conPosgrado:            docentes con tituloPosgrado declarado (boolean).
+ * conPosgrado:            docentes clasificados con nivel CONEAU de posgrado (tipoPosgradoId != null).
+ *                         Igual a desglosePosgrado.doctorado + maestria + especializacion.
  * conInvestigacion:       docentes con al menos un proyecto en proyectosInvestigacionJson.
  * conDesignacionRegular:  docentes con al menos una VinculacionCatedra APROBADA cuya
  *                         Designacion.nombre contiene "REGULAR" (p.ej. REGULAR RENTADO,
@@ -489,6 +506,18 @@ export interface CondicionesPlantellDto {
    * Un docente con tipoPosgradoId = null no aparece en ningún bucket (null ≠ SIN_POSGRADO).
    */
   distribucionPosgrado?: PosgradoTipoItem[];
+  /**
+   * Desglose por máximo nivel de posgrado CONEAU (MOD-AUT-CP-POS-01).
+   * Invariante: conPosgrado === doctorado + maestria + especializacion.
+   * Ausente cuando estadoCalculo = NO_APLICA.
+   */
+  desglosePosgrado?: DesglosePosgradoDto;
+  /**
+   * Desglose por tipo de designación CONEAU (MOD-AUT-CP-DES-01).
+   * Un docente puede aparecer en más de una categoría (conteo no exclusivo).
+   * Ausente cuando estadoCalculo = NO_APLICA.
+   */
+  desgloseDesignacion?: DesgloseDesignacionDto;
   estadoCalculo: EstadoCalculo;
 }
 
@@ -547,6 +576,27 @@ export interface FpResumenPlan {
   sinDatos: number;
 }
 
+// ── Semáforo del Plantel Docente (MOD-AUT-SEMCARR-01) ─────────────────────────
+
+export type EstadoSemaforoPlantel = 'EN_ORDEN' | 'A_REVISAR' | 'REQUIERE_ACCION' | 'NO_DETERMINABLE';
+
+/**
+ * Semáforo del Plantel Docente (MOD-AUT-SEMCARR-01).
+ *
+ * S_plantel = min(IP-10 puntaje, porcentajeFichasEnOrden).
+ * "En Orden": completitudFichaDocente === 100 AND fichaIncompleta === false.
+ * Universo: mismo que IP-09/IP-10 (docentes activos con VinculacionCatedra APROBADA en la carrera).
+ * Bandas: ≥90 → EN_ORDEN; ≥60 → A_REVISAR; <60 → REQUIERE_ACCION.
+ * NO_DETERMINABLE cuando el universo está vacío o listadoDocentes no está disponible.
+ */
+export interface SemaforoPlantelDto {
+  estado: EstadoSemaforoPlantel;
+  /** min(ip10.puntaje, porcentajeFichasEnOrden). null cuando NO_DETERMINABLE. */
+  valorMinimo: number | null;
+  /** round(fichasEnOrden / totalDocentes × 100). null cuando NO_DETERMINABLE. */
+  porcentajeFichasEnOrden: number | null;
+}
+
 /**
  * estadoGeneralCalculo refleja el estado más restrictivo entre IP-01, IP-02,
  * IP-04, IP-08, IP-09, IP-10, IP-13, R-10 y R-12.
@@ -591,6 +641,11 @@ export interface TablroCarreraResponseDto {
    * Presente en ejecuciones ≥ v2.2. Diferencia datos nuevos (D07), históricos (JSON) y faltantes.
    */
   fpPorPlan?: FpResumenPlan[];
+  /**
+   * Semáforo del Plantel Docente (MOD-AUT-SEMCARR-01).
+   * Presente en ejecuciones ≥ v2.5. Ausente en snapshots históricos anteriores.
+   */
+  semaforoPlantel?: SemaforoPlantelDto;
   estadoGeneralCalculo: EstadoCalculo;
 }
 

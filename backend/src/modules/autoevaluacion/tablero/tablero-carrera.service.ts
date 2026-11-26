@@ -15,6 +15,10 @@ import type { ResultadoIndicador } from '../indicadores/indicadores.types';
 import type { ResultadoR03 } from '../indicadores/r03.evaluador';
 import type { ResultadoR04 } from '../indicadores/r04.evaluador';
 import { normalizarDedicacionConeau, ORDEN_DEDICACION_CONEAU } from './normalizar-dedicacion';
+import { calcularSemaforoPlantel } from './semaforo-plantel.utils';
+import { calcularDesglosePosgrado } from './desglose-posgrado.utils';
+import { calcularDesgloseDesignacion } from './desglose-designacion.utils';
+import { calcularJerarquiaPlantel } from './jerarquia-plantel.utils';
 import { calcularCompletitudFicha } from '../../docentes/completitud-ficha';
 import { JERARQUIA_POSGRADO } from '../catalogo/tipo-posgrado.service';
 import type {
@@ -24,6 +28,8 @@ import type {
   CondicionesPlantellDto,
   DedicacionConeauItem,
   DedicacionTipoItem,
+  DesgloseDesignacionDto,
+  DesglosePosgradoDto,
   DesignacionDetalleItem,
   DistribucionSemaforosDto,
   JerarquiaCargoItem,
@@ -49,6 +55,7 @@ import type {
   ResultadoR10,
   ResultadoR12,
   SemaforoDocente,
+  SemaforoPlantelDto,
   SubindicadorAR,
   TablroCarreraResponseDto,
   TotalesListadoDocentes,
@@ -116,14 +123,6 @@ function categorizarCargo(nombre: string): 'P' | 'A' | null {
   const n = nombre.trim().toUpperCase();
   if (CARGOS_PROFESOR.has(n)) return 'P';
   if (CARGOS_AUXILIAR.has(n)) return 'A';
-  return null;
-}
-
-// H.3.2: 'OTROS' va a Auxiliares; desconocidos → null (→ jerarquia.otros, no Auxiliar)
-function categorizarCargoJerarquia(nombre: string): 'P' | 'A' | null {
-  const n = nombre.trim().toUpperCase();
-  if (CARGOS_PROFESOR.has(n)) return 'P';
-  if (CARGOS_AUXILIAR.has(n) || n === 'OTROS') return 'A';
   return null;
 }
 
@@ -219,6 +218,15 @@ export class TablroCarreraService {
       listadoDocentes = await this.consultarListadoDocentes(carreraId, usuarioId, rolNombre);
     } catch { /* listado no disponible — snapshot guardará el campo como ausente */ }
 
+    // Semáforo del Plantel Docente (MOD-AUT-SEMCARR-01): min(IP-10, % fichas En Orden).
+    // "En Orden": completitudFichaDocente === 100 AND !fichaIncompleta.
+    // Se deriva de listadoDocentes.filas sin consulta adicional.
+    // NO_DETERMINABLE cuando el universo está vacío o listadoDocentes no está disponible.
+    const semaforoPlantel: SemaforoPlantelDto = calcularSemaforoPlantel(
+      listadoDocentes?.filas,
+      ip10.puntaje,
+    );
+
     // Condiciones del plantel (B-03): fallo gracioso igual que listadoDocentes.
     // ip08 ya está calculado — se reutiliza para evitar una segunda consulta de cargos.
     // ip05/ip06/ip07 se derivan de condicionesPlantell sin consultas adicionales.
@@ -254,6 +262,7 @@ export class TablroCarreraService {
       listadoDocentes,
       condicionesPlantell,
       fpPorPlan,
+      semaforoPlantel,
       estadoGeneralCalculo: estadoMasRestrictivo(
         ip01.estadoCalculo, ip02.estadoCalculo,
         ip04.estadoCalculo, ip08.estadoCalculo,
@@ -1066,36 +1075,41 @@ export class TablroCarreraService {
     const [docentes, vincsConDesig, cargosJerarquia] = await Promise.all([
       this.prisma.docente.findMany({
         where: { id: { in: docenteIds } },
-        select: { id: true, tituloPosgrado: true, proyectosInvestigacionJson: true, dedicacion: true, tipoPosgrado: { select: { nombre: true } } },
+        select: { id: true, proyectosInvestigacionJson: true, dedicacion: true, tituloPosgrado: true },
       }),
+      // MOD-AUT-CP-DES-02: sin distinct por docenteId — cada VinculacionCatedra = una designación
       this.prisma.vinculacionCatedra.findMany({
         where: { carreraId, estado: 'APROBADA', docente: { activo: true } },
-        select: { docenteId: true, designacion: { select: { nombre: true } } },
-        distinct: ['docenteId', 'designacionId'],
+        select: { id: true, docenteId: true, designacion: { select: { nombre: true } } },
       }),
-      // H.3.2: distinct por (docenteId, materiaId, cargoId) → una asignación por docente-materia-cargo
+      // MOD-AUT-CP-JER-01: deduplica por (docenteId, cargoId)
+      // MOD-AUT-CP-JER-02: mismo universo que vincsIds — solo docentes activos
       this.prisma.vinculacionCatedra.findMany({
-        where: { carreraId, estado: 'APROBADA', docente: { activo: true }, materia: { estado: 'ACTIVO' } },
-        select: { docenteId: true, materiaId: true, cargoId: true, cargo: { select: { nombre: true } } },
-        distinct: ['docenteId', 'materiaId', 'cargoId'],
+        where: { carreraId, estado: 'APROBADA', docente: { activo: true } },
+        select: { docenteId: true, cargoId: true, cargo: { select: { nombre: true } } },
+        distinct: ['docenteId', 'cargoId'],
       }),
     ]);
 
-    const conPosgrado      = docentes.filter(d => !!d.tituloPosgrado).length;
+    // MOD-AUT-CP-POS-02: fuente real = tituloPosgrado (JSON con campo tipo por registro)
+    const desglosePosgrado: DesglosePosgradoDto = calcularDesglosePosgrado(docentes);
+    const conPosgrado      = desglosePosgrado.doctorado + desglosePosgrado.maestria + desglosePosgrado.especializacion;
     const conInvestigacion = docentes.filter(d => tieneProyectoInvestigacion(d.proyectosInvestigacionJson)).length;
 
-    // D-06: distribución por nivel máximo de posgrado CONEAU
-    const posgradoConteo = new Map<string, number>();
-    for (const d of docentes) {
-      if (d.tipoPosgrado) {
-        posgradoConteo.set(d.tipoPosgrado.nombre, (posgradoConteo.get(d.tipoPosgrado.nombre) ?? 0) + 1);
-      }
-    }
+    // D-06: distribución por nivel máximo de posgrado CONEAU (array para compatibilidad)
+    const posgradoConteo = new Map<string, number>([
+      ['DOCTORADO',       desglosePosgrado.doctorado],
+      ['MAESTRIA',        desglosePosgrado.maestria],
+      ['ESPECIALIZACION', desglosePosgrado.especializacion],
+    ]);
     const distribucionPosgrado: PosgradoTipoItem[] = JERARQUIA_POSGRADO
-      .filter(nombre => posgradoConteo.has(nombre))
+      .filter(nombre => (posgradoConteo.get(nombre) ?? 0) > 0)
       .map(nombre => ({ tipo: nombre, docentes: posgradoConteo.get(nombre)! }));
 
-    // conDesignacionRegular / conDesignacionInterina desde VinculacionCatedra → Designacion.nombre (H.3)
+    // MOD-AUT-CP-DES-02: conteo de designaciones (no docentes); denominar de porcentajes = totalDesignaciones
+    const desgloseDesignacion: DesgloseDesignacionDto = calcularDesgloseDesignacion(vincsConDesig);
+
+    // conDesignacionRegular/Interina: docentes únicos para IP-07 (denominador = totalDocentes)
     const regularSet  = new Set<string>();
     const interinoSet = new Set<string>();
     for (const v of vincsConDesig) {
@@ -1139,39 +1153,14 @@ export class TablroCarreraService {
       .filter(cat => coneauConteo.has(cat))
       .map(cat => ({ categoria: cat, docentes: coneauConteo.get(cat)! }));
 
-    // H.3.2: una asignación por (docente, materia, cargo); 'OTROS'→Auxiliar; desconocidos→otros
-    const cargoNombreConteo = new Map<string, number>();
-    let totalProfesores = 0;
-    let totalAuxiliares = 0;
-    let otros = 0;
-    for (const c of cargosJerarquia) {
-      const nombre = c.cargo.nombre;
-      const cat = categorizarCargoJerarquia(nombre);
-      cargoNombreConteo.set(nombre, (cargoNombreConteo.get(nombre) ?? 0) + 1);
-      if (cat === 'P') totalProfesores++;
-      else if (cat === 'A') totalAuxiliares++;
-      else otros++;
-    }
-    const profesoresCargos: JerarquiaCargoItem[] = [];
-    const auxiliaresCargos: JerarquiaCargoItem[] = [];
-    for (const [cargo, cargos] of cargoNombreConteo.entries()) {
-      const cat = categorizarCargoJerarquia(cargo);
-      if (cat === 'P') profesoresCargos.push({ cargo, cargos });
-      else if (cat === 'A') auxiliaresCargos.push({ cargo, cargos });
-    }
-    const jerarquia: JerarquiaDetalleDto = {
-      profesores: profesoresCargos.sort((a, b) => b.cargos - a.cargos),
-      totalProfesores,
-      auxiliares: auxiliaresCargos.sort((a, b) => b.cargos - a.cargos),
-      totalAuxiliares,
-      otros,
-    };
+    // MOD-AUT-CP-JER-01: deduplica por (docenteId, cargoId), alineado con IP-08
+    const jerarquia: JerarquiaDetalleDto = calcularJerarquiaPlantel(cargosJerarquia);
 
     return {
       totalDocentes: docenteIds.length,
       conPosgrado,
       conInvestigacion,
-      conDesignacionRegular: regularSet.size,
+      conDesignacionRegular:  regularSet.size,
       conDesignacionInterina: interinoSet.size,
       relacionPA,
       dedicacionPorTipo,
@@ -1179,6 +1168,8 @@ export class TablroCarreraService {
       jerarquia,
       dedicacionConeau,
       distribucionPosgrado,
+      desglosePosgrado,
+      desgloseDesignacion,
       estadoCalculo: EstadoCalculo.CALCULADO,
     };
   }
@@ -1217,8 +1208,9 @@ export class TablroCarreraService {
    * Cargos no clasificables → «Otros», no se cuentan.
    */
   private async calcularIP08(carreraId: string): Promise<ResultadoIP08> {
+    // MOD-AUT-CP-JER-03: mismo universo que cargosJerarquia — solo docentes activos
     const cargosVigentes = await this.prisma.vinculacionCatedra.findMany({
-      where: { carreraId, estado: 'APROBADA' },
+      where: { carreraId, estado: 'APROBADA', docente: { activo: true } },
       select: {
         docenteId: true,
         cargoId: true,

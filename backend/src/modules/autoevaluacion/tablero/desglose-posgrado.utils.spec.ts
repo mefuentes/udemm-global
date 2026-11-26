@@ -1,0 +1,202 @@
+import { calcularDesglosePosgrado, type DocenteConMaxPosgrado } from './desglose-posgrado.utils';
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** Docente con un único registro de posgrado del tipo indicado. */
+function doc(tipo: string): DocenteConMaxPosgrado {
+  return { tituloPosgrado: JSON.stringify([{ id: 'p-1', denominacion: tipo, tipo, tipoId: 't-1', anio: '2024', institucion: 'UDEMM' }]) };
+}
+
+/** Docente con múltiples registros de posgrado. */
+function docMulti(tipos: string[]): DocenteConMaxPosgrado {
+  return {
+    tituloPosgrado: JSON.stringify(
+      tipos.map((tipo, i) => ({ id: `p-${i}`, denominacion: tipo, tipo, tipoId: `t-${i}`, anio: '2024', institucion: 'UDEMM' })),
+    ),
+  };
+}
+
+/** Docente sin posgrado. */
+function docSinPosgrado(): DocenteConMaxPosgrado {
+  return { tituloPosgrado: null };
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+describe('calcularDesglosePosgrado', () => {
+
+  // ── MOD-AUT-CP-POS-02 (estructura real: tituloPosgrado JSON) ──────────────
+
+  // T01: INDUSTRIAL PROFE — Doctorado + Especialización → clasificar como Doctorado
+  it('T01: docente con Doctorado y Especialización → D=1', () => {
+    const r = calcularDesglosePosgrado([docMulti(['DOCTORADO', 'ESPECIALIZACION'])]);
+    expect(r).toEqual({ doctorado: 1, maestria: 0, especializacion: 0 });
+  });
+
+  // T02: NUEVO PROFE — Especialización + Maestría → clasificar como Maestría
+  it('T02: docente con Maestría y Especialización → M=1', () => {
+    const r = calcularDesglosePosgrado([docMulti(['ESPECIALIZACION', 'MAESTRIA'])]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 0 });
+  });
+
+  // T03: escenario funcional obligatorio — ambos docentes de prueba
+  it('T03: INDUSTRIAL PROFE(D+E) + NUEVO PROFE(E+M) → D=1, M=1, E=0, P=2', () => {
+    const docentes: DocenteConMaxPosgrado[] = [
+      docMulti(['DOCTORADO', 'ESPECIALIZACION']),    // INDUSTRIAL PROFE
+      docMulti(['ESPECIALIZACION', 'MAESTRIA']),     // NUEVO PROFE
+    ];
+    const r = calcularDesglosePosgrado(docentes);
+    expect(r.doctorado).toBe(1);
+    expect(r.maestria).toBe(1);
+    expect(r.especializacion).toBe(0);
+    expect(r.doctorado + r.maestria + r.especializacion).toBe(2);
+  });
+
+  // T04: 100% para universo de dos docentes con posgrado
+  it('T04: P = D + M + E = 2 sobre universo de 2 docentes → invariante 100%', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['DOCTORADO', 'ESPECIALIZACION']),
+      docMulti(['ESPECIALIZACION', 'MAESTRIA']),
+    ]);
+    expect(r.doctorado + r.maestria + r.especializacion).toBe(2);
+  });
+
+  // T05: docente sin tituloGrado pero con Doctorado → contabilizar en D
+  it('T05: docente sin títulos de grado y con Doctorado → D=1', () => {
+    // La clasificación usa tituloPosgrado (JSON), no tituloGrado
+    const r = calcularDesglosePosgrado([doc('DOCTORADO')]);
+    expect(r.doctorado).toBe(1);
+  });
+
+  // T06: docente sin tituloGrado pero con Maestría → contabilizar en M
+  it('T06: docente sin títulos de grado y con Maestría → M=1', () => {
+    const r = calcularDesglosePosgrado([doc('MAESTRIA')]);
+    expect(r.maestria).toBe(1);
+  });
+
+  // T07: denominacion="ESPEC", tipo="ESPECIALIZACION" → clasificar por tipo
+  it('T07: denominacion="ESPEC" con tipo="ESPECIALIZACION" → E=1', () => {
+    const docente: DocenteConMaxPosgrado = {
+      tituloPosgrado: JSON.stringify([{ id: 'p-1', denominacion: 'ESPEC', tipo: 'ESPECIALIZACION', tipoId: 't-e', anio: '2024', institucion: 'UDEMM' }]),
+    };
+    const r = calcularDesglosePosgrado([docente]);
+    expect(r.especializacion).toBe(1);
+  });
+
+  // T09: docente sin posgrados → no contabilizar
+  it('T09: docente con tituloPosgrado null → no contabilizar', () => {
+    const r = calcularDesglosePosgrado([docSinPosgrado()]);
+    expect(r).toEqual({ doctorado: 0, maestria: 0, especializacion: 0 });
+  });
+
+  // T10: Especialización como máximo nivel → E=1
+  it('T10: docente con Especialización como máximo nivel → E=1', () => {
+    const r = calcularDesglosePosgrado([doc('ESPECIALIZACION')]);
+    expect(r.especializacion).toBe(1);
+    expect(r.doctorado).toBe(0);
+    expect(r.maestria).toBe(0);
+  });
+
+  // T11: invariante P = D + M + E
+  it('T11: invariante P = D + M + E', () => {
+    const docentes: DocenteConMaxPosgrado[] = [
+      doc('DOCTORADO'),
+      doc('MAESTRIA'),
+      docMulti(['ESPECIALIZACION', 'MAESTRIA']),    // máx = MAESTRIA
+      docSinPosgrado(),
+    ];
+    const r = calcularDesglosePosgrado(docentes);
+    expect(r.doctorado + r.maestria + r.especializacion).toBe(3);
+  });
+
+  // ── Estructura del clasificador ───────────────────────────────────────────
+
+  // T12: clasificador lee el campo `tipo` del JSON (no `denominacion`)
+  it('T12: clasificador usa campo tipo del JSON, no denominacion', () => {
+    const docente: DocenteConMaxPosgrado = {
+      tituloPosgrado: JSON.stringify([{ id: 'p-1', denominacion: 'ESPEC TITULO LIBRE', tipo: 'DOCTORADO', tipoId: 't-d', anio: '2025', institucion: 'UDEMM' }]),
+    };
+    const r = calcularDesglosePosgrado([docente]);
+    expect(r.doctorado).toBe(1);
+    expect(r.especializacion).toBe(0);
+  });
+
+  // T14: JSON vacío [] → no contabilizar
+  it('T14: tituloPosgrado con array vacío → no contabilizar', () => {
+    const docente: DocenteConMaxPosgrado = { tituloPosgrado: '[]' };
+    const r = calcularDesglosePosgrado([docente]);
+    expect(r).toEqual({ doctorado: 0, maestria: 0, especializacion: 0 });
+  });
+
+  // T16: ausencia de títulos de grado no impide el conteo de posgrados
+  it('T16: conteo de posgrado independiente de tituloGrado', () => {
+    // El clasificador sólo recibe tituloPosgrado; tituloGrado no es parte de DocenteConMaxPosgrado
+    const docente: DocenteConMaxPosgrado = {
+      tituloPosgrado: JSON.stringify([{ id: 'p-1', denominacion: 'Maestría en Sistemas', tipo: 'MAESTRIA', tipoId: 't-m', anio: '2025', institucion: 'UDEMM' }]),
+    };
+    const r = calcularDesglosePosgrado([docente]);
+    expect(r.maestria).toBe(1);
+  });
+
+  // ── Tests de jerarquía y casos de borde ───────────────────────────────────
+
+  it('T-B01: docente con solo DOCTORADO → D=1', () => {
+    const r = calcularDesglosePosgrado([doc('DOCTORADO')]);
+    expect(r).toEqual({ doctorado: 1, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-B02: docente con solo MAESTRIA → M=1', () => {
+    const r = calcularDesglosePosgrado([doc('MAESTRIA')]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 0 });
+  });
+
+  it('T-B03: Pérez(D) + López(M) + Díaz(E) + García(M) + Sosa(null) → D=1, M=2, E=1, P=4', () => {
+    const docentes: DocenteConMaxPosgrado[] = [
+      doc('DOCTORADO'),       // Pérez
+      doc('MAESTRIA'),        // López
+      doc('ESPECIALIZACION'), // Díaz
+      doc('MAESTRIA'),        // García
+      docSinPosgrado(),       // Sosa
+    ];
+    const r = calcularDesglosePosgrado(docentes);
+    expect(r.doctorado).toBe(1);
+    expect(r.maestria).toBe(2);
+    expect(r.especializacion).toBe(1);
+    expect(r.doctorado + r.maestria + r.especializacion).toBe(4);
+  });
+
+  it('T-B04: universo vacío → D=0, M=0, E=0', () => {
+    const r = calcularDesglosePosgrado([]);
+    expect(r).toEqual({ doctorado: 0, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-B05: tipo desconocido (POSTDOCTORADO) → no contabilizar', () => {
+    const r = calcularDesglosePosgrado([doc('POSTDOCTORADO'), doc('OTRO')]);
+    expect(r).toEqual({ doctorado: 0, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-B06: D + M + E <= totalDocentes elegibles', () => {
+    const docentes: DocenteConMaxPosgrado[] = [
+      doc('DOCTORADO'),
+      docSinPosgrado(),
+      doc('MAESTRIA'),
+    ];
+    const r = calcularDesglosePosgrado(docentes);
+    expect(r.doctorado + r.maestria + r.especializacion).toBeLessThanOrEqual(docentes.length);
+  });
+
+  it('T-B07: JSON malformado → no contabilizar, no lanzar excepción', () => {
+    const docente: DocenteConMaxPosgrado = { tituloPosgrado: 'NO_ES_JSON' };
+    expect(() => calcularDesglosePosgrado([docente])).not.toThrow();
+    const r = calcularDesglosePosgrado([docente]);
+    expect(r).toEqual({ doctorado: 0, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-B08: tipo en minúsculas → toUpperCase normaliza correctamente', () => {
+    const docente: DocenteConMaxPosgrado = {
+      tituloPosgrado: JSON.stringify([{ id: 'p-1', denominacion: 'x', tipo: 'doctorado', tipoId: 't-d', anio: '2025', institucion: 'UDEMM' }]),
+    };
+    const r = calcularDesglosePosgrado([docente]);
+    expect(r.doctorado).toBe(1);
+  });
+});

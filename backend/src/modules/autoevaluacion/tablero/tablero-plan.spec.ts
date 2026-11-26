@@ -425,7 +425,8 @@ describe('TablroPlanService', () => {
 
   beforeEach(() => {
     mockIndicadores = { evaluar: jest.fn() };
-    service = new TablroPlanService(mockIndicadores as unknown as IndicadoresService);
+    const mockPrisma = { planEstudio: { findUnique: jest.fn().mockResolvedValue(null) } };
+    service = new TablroPlanService(mockIndicadores as unknown as IndicadoresService, mockPrisma as any);
   });
 
   // ── Helpers de fixture ────────────────────────────────────────────────────
