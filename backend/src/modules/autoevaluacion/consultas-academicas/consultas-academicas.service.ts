@@ -1024,6 +1024,7 @@ export class ConsultasAcademicasService {
             tipoDocumento: true,
             tituloGrado: true,
             areaDisciplinarId: true,
+            subareaId: true,
           },
         },
       },
@@ -1042,6 +1043,7 @@ export class ConsultasAcademicasService {
       tipoDocumento: r.docente.tipoDocumento,
       tituloGrado: r.docente.tituloGrado ?? null,
       areaDisciplinarId: r.docente.areaDisciplinarId ?? null,
+      subareaId: r.docente.subareaId ?? null,
     }));
 
     return { docentes };

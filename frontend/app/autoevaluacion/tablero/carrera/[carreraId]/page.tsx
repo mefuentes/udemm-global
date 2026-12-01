@@ -469,7 +469,7 @@ function SeccionIndicadoresPlantel({ ip09, ip10 }: { ip09: ResultadoIP09; ip10: 
           detalles={[
             { label: 'Docentes evaluados', valor: ip09.totalDocentes },
           ]}
-          nota="completitud_i = 25 × (C1 + C2 + C3 + C4). C1: datos personales · C2: título de grado · C3: área disciplinar · C4: cargo vigente."
+          nota="Promedio de los porcentajes individuales de completitud de ficha de los docentes evaluados. C1: datos personales · C2: título de grado · C3: área y subárea disciplinar · C4: cargo vigente."
         />
         <TarjetaPlantelIndicador
           titulo="IP-10 Consistencia del plantel docente"

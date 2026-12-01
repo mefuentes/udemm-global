@@ -263,6 +263,8 @@ export interface DocenteVigenteIP09 {
   tipoDocumento: string;
   tituloGrado: string | null;
   areaDisciplinarId: string | null;
+  /** Requerido por calcularCompletitudFicha (C3: área + subárea disciplinar). */
+  subareaId: string | null;
 }
 
 /** Resultado de la consulta de docentes para IP-09. */
