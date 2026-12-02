@@ -1558,6 +1558,12 @@ function mkTituloPosgrado(tipo: string): string {
   return JSON.stringify([{ id: 'p-1', denominacion: tipo, tipo, tipoId: 't-1', anio: '2024', institucion: 'UDEMM' }]);
 }
 
+function mkTituloPosgradoMulti(tipos: string[]): string {
+  return JSON.stringify(
+    tipos.map((tipo, i) => ({ id: `p-${i}`, denominacion: tipo, tipo, tipoId: `t-${i}`, anio: '2024', institucion: 'UDEMM' })),
+  );
+}
+
 describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
   type CargoPairCP = { docenteId: string; cargoId: string; cargo: { nombre: string } };
 
@@ -2022,6 +2028,180 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
       expect(res.estadoGeneralCalculo).toBeDefined();
     });
   });
+
+  // ── desglosePosgrado: cobertura extendida ─────────────────────────────────
+
+  describe('desglosePosgrado — desglose por nivel máximo', () => {
+
+    it('CP-POS-01: D=1, M=1, E=1 con un docente de cada tipo reconocido', async () => {
+      const res = await makeSvcCP({
+        docenteIds: ['d-1', 'd-2', 'd-3'],
+        docentes: [
+          { id: 'd-1', tituloPosgrado: mkTituloPosgrado('DOCTORADO'), proyectosInvestigacionJson: null },
+          { id: 'd-2', tituloPosgrado: mkTituloPosgrado('MAESTRIA'), proyectosInvestigacionJson: null },
+          { id: 'd-3', tituloPosgrado: mkTituloPosgrado('ESPECIALIZACION'), proyectosInvestigacionJson: null },
+        ],
+        vincsConDesig: [
+          { docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
+        ],
+        cargosVigentes: [
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
+        ],
+      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      const dp = res.condicionesPlantell!.desglosePosgrado!;
+      expect(dp.doctorado).toBe(1);
+      expect(dp.maestria).toBe(1);
+      expect(dp.especializacion).toBe(1);
+    });
+
+    it('CP-POS-02: D + M + E = conPosgrado (invariante en contexto de servicio)', async () => {
+      const res = await makeSvcCP({
+        docenteIds: ['d-1', 'd-2', 'd-3'],
+        docentes: [
+          { id: 'd-1', tituloPosgrado: mkTituloPosgrado('DOCTORADO'), proyectosInvestigacionJson: null },
+          { id: 'd-2', tituloPosgrado: mkTituloPosgrado('MAESTRIA'), proyectosInvestigacionJson: null },
+          { id: 'd-3', tituloPosgrado: null, proyectosInvestigacionJson: null },
+        ],
+        vincsConDesig: [
+          { docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
+        ],
+        cargosVigentes: [
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
+        ],
+      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      const cp = res.condicionesPlantell!;
+      const dp = cp.desglosePosgrado!;
+      expect(dp.doctorado + dp.maestria + dp.especializacion).toBe(cp.conPosgrado);
+    });
+
+    it('CP-POS-03: caso integral 5 docentes con múltiples títulos → D=1, M=2, E=1, conPosgrado=4', async () => {
+      // Pérez(D+3M+E)→D, López(2M)→M, Díaz(2E)→E, García(M+E)→M, Sosa(null)→sin posgrado
+      const res = await makeSvcCP({
+        docenteIds: ['d-1', 'd-2', 'd-3', 'd-4', 'd-5'],
+        docentes: [
+          { id: 'd-1', tituloPosgrado: mkTituloPosgradoMulti(['DOCTORADO', 'MAESTRIA', 'MAESTRIA', 'MAESTRIA', 'ESPECIALIZACION']), proyectosInvestigacionJson: null },
+          { id: 'd-2', tituloPosgrado: mkTituloPosgradoMulti(['MAESTRIA', 'MAESTRIA']), proyectosInvestigacionJson: null },
+          { id: 'd-3', tituloPosgrado: mkTituloPosgradoMulti(['ESPECIALIZACION', 'ESPECIALIZACION']), proyectosInvestigacionJson: null },
+          { id: 'd-4', tituloPosgrado: mkTituloPosgradoMulti(['MAESTRIA', 'ESPECIALIZACION']), proyectosInvestigacionJson: null },
+          { id: 'd-5', tituloPosgrado: null, proyectosInvestigacionJson: null },
+        ],
+        vincsConDesig: [
+          { docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-4', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-5', designacion: { nombre: 'CONTRATADO' } },
+        ],
+        cargosVigentes: [
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-4', cargoId: 'c-4', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-5', cargoId: 'c-5', cargo: { nombre: 'PROFESOR TITULAR' } },
+        ],
+      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      const cp = res.condicionesPlantell!;
+      const dp = cp.desglosePosgrado!;
+      expect(dp.doctorado).toBe(1);
+      expect(dp.maestria).toBe(2);
+      expect(dp.especializacion).toBe(1);
+      expect(cp.conPosgrado).toBe(4);
+    });
+
+    it('CP-POS-04: carrera sin docentes → estadoCalculo NO_APLICA y desglosePosgrado ausente', async () => {
+      const res = await makeSvcCP({ docenteIds: [], vincsConDesig: [] })
+        .consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      expect(res.condicionesPlantell!.estadoCalculo).toBe(EstadoCalculo.NO_APLICA);
+      expect(res.condicionesPlantell!.desglosePosgrado).toBeUndefined();
+    });
+
+    it('CP-POS-05: docentes sin posgrado → conPosgrado=0, totalDocentes>0 y desglose {0,0,0}', async () => {
+      const res = await makeSvcCP({
+        docenteIds: ['d-1', 'd-2'],
+        docentes: [
+          { id: 'd-1', tituloPosgrado: null, proyectosInvestigacionJson: null },
+          { id: 'd-2', tituloPosgrado: null, proyectosInvestigacionJson: null },
+        ],
+        vincsConDesig: [
+          { docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
+        ],
+        cargosVigentes: [
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+        ],
+      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      const cp = res.condicionesPlantell!;
+      expect(cp.conPosgrado).toBe(0);
+      expect(cp.totalDocentes).toBe(2);
+      const dp = cp.desglosePosgrado!;
+      expect(dp.doctorado).toBe(0);
+      expect(dp.maestria).toBe(0);
+      expect(dp.especializacion).toBe(0);
+    });
+
+    it('CP-POS-06: docente con D+M en mismo tituloPosgrado contado solo en DOCTORADO', async () => {
+      const res = await makeSvcCP({
+        docenteIds: ['d-1'],
+        docentes: [
+          { id: 'd-1', tituloPosgrado: mkTituloPosgradoMulti(['DOCTORADO', 'MAESTRIA']), proyectosInvestigacionJson: null },
+        ],
+        vincsConDesig: [{ docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } }],
+        cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } }],
+      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      const dp = res.condicionesPlantell!.desglosePosgrado!;
+      expect(dp.doctorado).toBe(1);
+      expect(dp.maestria).toBe(0);
+      expect(dp.especializacion).toBe(0);
+      expect(res.condicionesPlantell!.conPosgrado).toBe(1);
+    });
+
+    it('CP-POS-07: universo de docentes usa distinct:docenteId con docente.activo:true', async () => {
+      const prisma = makePrismaCP();
+      const spy = jest.spyOn(prisma.vinculacionCatedra, 'findMany');
+      const svc = new TablroCarreraService(
+        prisma as any,
+        makeScope() as any,
+        makeR15Mock() as any,
+        makeR07Mock() as any,
+        makeIP09Mock() as any,
+        makeIP10Mock() as any,
+        makeR12Mock() as any,
+        makeR10Mock() as any,
+        makeR03Mock() as any,
+        makeR04Mock() as any,
+        makeConsultasMock() as any,
+      );
+
+      await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      const universeCall = spy.mock.calls.find((args: any[]) => {
+        const a = args[0] as any;
+        return (
+          Array.isArray(a?.distinct) &&
+          (a.distinct as string[]).includes('docenteId') &&
+          a.where?.docente?.activo === true
+        );
+      });
+      expect(universeCall).toBeDefined();
+    });
+
+  });
+
 });
 
 // ── H.3 — condicionesPlantell: designación + jerarquía ───────────────────────

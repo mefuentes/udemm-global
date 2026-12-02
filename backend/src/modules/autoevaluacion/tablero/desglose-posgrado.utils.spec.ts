@@ -199,4 +199,75 @@ describe('calcularDesglosePosgrado', () => {
     const r = calcularDesglosePosgrado([docente]);
     expect(r.doctorado).toBe(1);
   });
+
+  // ── Cobertura extendida: múltiples títulos por docente ──────────────────────
+
+  it('T-N05: docente con 1D+3M+1E → contado una vez como DOCTORADO (máximo nivel)', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['DOCTORADO', 'MAESTRIA', 'MAESTRIA', 'MAESTRIA', 'ESPECIALIZACION']),
+    ]);
+    expect(r).toEqual({ doctorado: 1, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-N06: docente con 2 MAESTRIA → contado una vez como MAESTRIA', () => {
+    const r = calcularDesglosePosgrado([docMulti(['MAESTRIA', 'MAESTRIA'])]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 0 });
+  });
+
+  it('T-N07: docente con 2 ESPECIALIZACION → contado una vez como ESPECIALIZACION', () => {
+    const r = calcularDesglosePosgrado([docMulti(['ESPECIALIZACION', 'ESPECIALIZACION'])]);
+    expect(r).toEqual({ doctorado: 0, maestria: 0, especializacion: 1 });
+  });
+
+  it('T-N09: docente con 2 DOCTORADO → contado una vez como DOCTORADO', () => {
+    const r = calcularDesglosePosgrado([docMulti(['DOCTORADO', 'DOCTORADO'])]);
+    expect(r).toEqual({ doctorado: 1, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-N10a: JSON con títulos en orden D,M,E → D=1 (JERARQUIA_POSGRADO determina el máximo)', () => {
+    const r = calcularDesglosePosgrado([docMulti(['DOCTORADO', 'MAESTRIA', 'ESPECIALIZACION'])]);
+    expect(r).toEqual({ doctorado: 1, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-N10b: JSON con títulos en orden E,M,D → D=1 (el orden de los ítems no afecta el máximo)', () => {
+    const r = calcularDesglosePosgrado([docMulti(['ESPECIALIZACION', 'MAESTRIA', 'DOCTORADO'])]);
+    expect(r).toEqual({ doctorado: 1, maestria: 0, especializacion: 0 });
+  });
+
+  it('T-N12: dos docentes con títulos duplicados → cada uno contado una sola vez', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['MAESTRIA', 'MAESTRIA']),
+      docMulti(['ESPECIALIZACION', 'ESPECIALIZACION']),
+    ]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 1 });
+  });
+
+  it('T-N22: título desconocido + MAESTRIA en el mismo docente → contado como MAESTRIA', () => {
+    const r = calcularDesglosePosgrado([docMulti(['POSTDOCTORADO', 'MAESTRIA'])]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 0 });
+  });
+
+  it('T-N25: 5 docentes con títulos reconocidos → D+M+E=5', () => {
+    const r = calcularDesglosePosgrado([
+      doc('DOCTORADO'),
+      doc('MAESTRIA'),
+      doc('ESPECIALIZACION'),
+      doc('MAESTRIA'),
+      doc('DOCTORADO'),
+    ]);
+    expect(r.doctorado + r.maestria + r.especializacion).toBe(5);
+  });
+
+  it('T-N23: caso complejo 5 docentes con múltiples títulos → D=1, M=2, E=1', () => {
+    // Pérez(1D+3M+1E)→DOCTORADO, López(2M)→MAESTRIA, Díaz(2E)→ESPECIALIZACION,
+    // García(1M+1E)→MAESTRIA, Sosa(null)→sin posgrado
+    const r = calcularDesglosePosgrado([
+      docMulti(['DOCTORADO', 'MAESTRIA', 'MAESTRIA', 'MAESTRIA', 'ESPECIALIZACION']),
+      docMulti(['MAESTRIA', 'MAESTRIA']),
+      docMulti(['ESPECIALIZACION', 'ESPECIALIZACION']),
+      docMulti(['MAESTRIA', 'ESPECIALIZACION']),
+      docSinPosgrado(),
+    ]);
+    expect(r).toEqual({ doctorado: 1, maestria: 2, especializacion: 1 });
+  });
 });
