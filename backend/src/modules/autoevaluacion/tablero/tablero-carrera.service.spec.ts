@@ -2200,6 +2200,48 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
       expect(universeCall).toBeDefined();
     });
 
+    it('CP-POS-08: caso integral variantes mixtas (MOD-AUT-CP-POS-04) → D=1, M=2, E=1, conPosgrado=4', async () => {
+      // Pérez: Doctorado + MAESTRÍA + Maestría + maestria + Especialización → DOCTORADO
+      // López: MAESTRÍA + maestría → MAESTRIA
+      // Díaz:  ESPECIALIZACIÓN + especialización → ESPECIALIZACION
+      // García: Maestría + Especialización → MAESTRIA
+      // Sosa:  sin posgrado → no contabiliza
+      const res = await makeSvcCP({
+        docenteIds: ['d-1', 'd-2', 'd-3', 'd-4', 'd-5'],
+        docentes: [
+          { id: 'd-1', tituloPosgrado: mkTituloPosgradoMulti(['Doctorado', 'MAESTRÍA', 'Maestría', 'maestria', 'Especialización']), proyectosInvestigacionJson: null },
+          { id: 'd-2', tituloPosgrado: mkTituloPosgradoMulti(['MAESTRÍA', 'maestría']), proyectosInvestigacionJson: null },
+          { id: 'd-3', tituloPosgrado: mkTituloPosgradoMulti(['ESPECIALIZACIÓN', 'especialización']), proyectosInvestigacionJson: null },
+          { id: 'd-4', tituloPosgrado: mkTituloPosgradoMulti(['Maestría', 'Especialización']), proyectosInvestigacionJson: null },
+          { id: 'd-5', tituloPosgrado: null, proyectosInvestigacionJson: null },
+        ],
+        vincsConDesig: [
+          { docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-4', designacion: { nombre: 'CONTRATADO' } },
+          { docenteId: 'd-5', designacion: { nombre: 'CONTRATADO' } },
+        ],
+        cargosVigentes: [
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-4', cargoId: 'c-4', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-5', cargoId: 'c-5', cargo: { nombre: 'PROFESOR TITULAR' } },
+        ],
+      }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
+
+      const cp = res.condicionesPlantell!;
+      const dp = cp.desglosePosgrado!;
+      expect(dp.doctorado).toBe(1);
+      expect(dp.maestria).toBe(2);
+      expect(dp.especializacion).toBe(1);
+      expect(cp.conPosgrado).toBe(4);
+      expect(cp.totalDocentes).toBe(5);
+      // Invariante D + M + E = conPosgrado
+      expect(dp.doctorado + dp.maestria + dp.especializacion).toBe(cp.conPosgrado);
+    });
+
   });
 
 });

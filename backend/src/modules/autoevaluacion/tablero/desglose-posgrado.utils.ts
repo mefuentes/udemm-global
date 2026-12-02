@@ -13,11 +13,29 @@ export interface DesglosePosgradoResult {
 }
 
 /**
+ * Normaliza un valor de tipo de posgrado para compararlo con los niveles canónicos.
+ *
+ * Elimina espacios extremos, descompone tildes vía NFD, elimina marcas diacríticas
+ * y convierte a mayúsculas. Tolerancia necesaria para datos históricos ingresados
+ * antes de que el catálogo TipoPosgrado fuera obligatorio (ej: "Maestría", "maestría").
+ *
+ * @internal
+ */
+export function normalizarTipoPosgrado(tipo: unknown): string {
+  if (typeof tipo !== 'string') return '';
+  return tipo
+    .trim()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toUpperCase();
+}
+
+/**
  * Determina el máximo nivel de posgrado CONEAU de un docente.
  *
  * Parsea el JSON de Docente.tituloPosgrado (array de registros con campo `tipo`).
- * El campo `tipo` coincide con los nombres del catálogo TipoPosgrado.
  * Se aplica la jerarquía DOCTORADO > MAESTRIA > ESPECIALIZACION.
+ * El campo `tipo` se normaliza antes de comparar (tildes, espacios, case).
  */
 function getMaxNivelPosgrado(tituloPosgrado: string | null): string | null {
   if (!tituloPosgrado) return null;
@@ -29,8 +47,7 @@ function getMaxNivelPosgrado(tituloPosgrado: string | null): string | null {
         (item): boolean =>
           typeof item === 'object' &&
           item !== null &&
-          typeof (item as Record<string, unknown>).tipo === 'string' &&
-          ((item as Record<string, unknown>).tipo as string).toUpperCase() === nivel,
+          normalizarTipoPosgrado((item as Record<string, unknown>).tipo) === nivel,
       )) {
         return nivel;
       }

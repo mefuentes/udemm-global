@@ -1,4 +1,4 @@
-import { calcularDesglosePosgrado, type DocenteConMaxPosgrado } from './desglose-posgrado.utils';
+import { calcularDesglosePosgrado, normalizarTipoPosgrado, type DocenteConMaxPosgrado } from './desglose-posgrado.utils';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -270,4 +270,149 @@ describe('calcularDesglosePosgrado', () => {
     ]);
     expect(r).toEqual({ doctorado: 1, maestria: 2, especializacion: 1 });
   });
+});
+
+// ── normalizarTipoPosgrado ─────────────────────────────────────────────────────
+
+describe('normalizarTipoPosgrado', () => {
+
+  // T01–T03: Doctorado
+  it.each([
+    ['DOCTORADO', 'DOCTORADO'],
+    ['Doctorado', 'DOCTORADO'],
+    ['doctorado', 'DOCTORADO'],
+  ])('T01–T03: "%s" → "%s"', (entrada, esperado) => {
+    expect(normalizarTipoPosgrado(entrada)).toBe(esperado);
+  });
+
+  // T04–T09: Maestría (con y sin tilde)
+  it.each([
+    ['MAESTRIA',  'MAESTRIA'],
+    ['MAESTRÍA',  'MAESTRIA'],
+    ['Maestria',  'MAESTRIA'],
+    ['Maestría',  'MAESTRIA'],
+    ['maestria',  'MAESTRIA'],
+    ['maestría',  'MAESTRIA'],
+  ])('T04–T09: "%s" → "%s"', (entrada, esperado) => {
+    expect(normalizarTipoPosgrado(entrada)).toBe(esperado);
+  });
+
+  // T10–T15: Especialización (con y sin tilde)
+  it.each([
+    ['ESPECIALIZACION',  'ESPECIALIZACION'],
+    ['ESPECIALIZACIÓN',  'ESPECIALIZACION'],
+    ['Especializacion',  'ESPECIALIZACION'],
+    ['Especialización',  'ESPECIALIZACION'],
+    ['especializacion',  'ESPECIALIZACION'],
+    ['especialización',  'ESPECIALIZACION'],
+  ])('T10–T15: "%s" → "%s"', (entrada, esperado) => {
+    expect(normalizarTipoPosgrado(entrada)).toBe(esperado);
+  });
+
+  // T16–T18: espacios extremos
+  it('T16: espacio inicial → se elimina', () => {
+    expect(normalizarTipoPosgrado(' MAESTRIA')).toBe('MAESTRIA');
+  });
+
+  it('T17: espacio final → se elimina', () => {
+    expect(normalizarTipoPosgrado('MAESTRIA ')).toBe('MAESTRIA');
+  });
+
+  it('T18: espacios en ambos extremos → se eliminan', () => {
+    expect(normalizarTipoPosgrado('  maestría  ')).toBe('MAESTRIA');
+  });
+
+  // T19: Unicode descompuesto (NFD) — tilde como carácter separado
+  it('T19: valor Unicode descompuesto (NFD) → se normaliza igual que compuesto', () => {
+    // 'maestría' con tilde compuesta → NFD → misma salida
+    const nfd = 'maestría'; // 'maestría' en NFD
+    expect(normalizarTipoPosgrado(nfd)).toBe('MAESTRIA');
+  });
+
+  // T20–T24: tipos no-string → cadena vacía
+  it.each([
+    ['null',      null],
+    ['undefined', undefined],
+    ['vacío',     ''],
+    ['número',    123],
+    ['objeto',    {}],
+  ])('T20–T24: tipo %s → cadena vacía', (_label, entrada) => {
+    expect(normalizarTipoPosgrado(entrada)).toBe('');
+  });
+
+  // T25–T27: valores no reconocidos (correcto que no clasifiquen)
+  it('T25: tipo desconocido (POSTDOCTORADO) → no normaliza a nivel reconocido', () => {
+    expect(normalizarTipoPosgrado('POSTDOCTORADO')).toBe('POSTDOCTORADO');
+  });
+
+  it('T26: POSTDOCTORADO no es igual a ningún nivel CONEAU', () => {
+    const r = normalizarTipoPosgrado('POSTDOCTORADO');
+    expect(r).not.toBe('DOCTORADO');
+    expect(r).not.toBe('MAESTRIA');
+    expect(r).not.toBe('ESPECIALIZACION');
+  });
+
+  it('T27: DIPLOMATURA no es igual a ningún nivel CONEAU', () => {
+    const r = normalizarTipoPosgrado('DIPLOMATURA');
+    expect(r).not.toBe('DOCTORADO');
+    expect(r).not.toBe('MAESTRIA');
+    expect(r).not.toBe('ESPECIALIZACION');
+  });
+
+});
+
+// ── Integración: calcularDesglosePosgrado con variantes de tilde y espacios ────
+
+describe('calcularDesglosePosgrado — variantes con tildes y espacios (MOD-AUT-CP-POS-04)', () => {
+
+  // T28: múltiples formatos → DOCTORADO prevalece
+  it('T28: Doctorado + Maestría + Especialización (tildes, distintos formatos) → D=1, M=0, E=0', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['Doctorado', 'Maestría', 'Especialización']),
+    ]);
+    expect(r).toEqual({ doctorado: 1, maestria: 0, especializacion: 0 });
+  });
+
+  // T29: Maestría con tilde prevalece sobre Especialización
+  it('T29: Maestría (tilde) + Especialización (tilde) → D=0, M=1, E=0', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['Maestría', 'Especialización']),
+    ]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 0 });
+  });
+
+  // T30: dos Maestrías con formatos distintos → contado una vez como MAESTRIA
+  it('T30: MAESTRÍA + maestria (formatos distintos) → D=0, M=1, E=0', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['MAESTRÍA', 'maestria']),
+    ]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 0 });
+  });
+
+  // T31: dos Especializaciones con formatos distintos → contado una vez
+  it('T31: ESPECIALIZACIÓN + especializacion (formatos distintos) → D=0, M=0, E=1', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['ESPECIALIZACIÓN', 'especializacion']),
+    ]);
+    expect(r).toEqual({ doctorado: 0, maestria: 0, especializacion: 1 });
+  });
+
+  // T32: tipo desconocido + Maestría con tilde → clasificado como MAESTRIA
+  it('T32: POSTDOCTORADO + Maestría (tilde) → D=0, M=1, E=0', () => {
+    const r = calcularDesglosePosgrado([
+      docMulti(['POSTDOCTORADO', 'Maestría']),
+    ]);
+    expect(r).toEqual({ doctorado: 0, maestria: 1, especializacion: 0 });
+  });
+
+  // T33: valores canónicos sin tilde conservan comportamiento original
+  it('T33: valores canónicos D/M/E sin tilde conservan comportamiento', () => {
+    const r = calcularDesglosePosgrado([
+      doc('DOCTORADO'),
+      doc('MAESTRIA'),
+      doc('ESPECIALIZACION'),
+    ]);
+    expect(r).toEqual({ doctorado: 1, maestria: 1, especializacion: 1 });
+  });
+
 });
