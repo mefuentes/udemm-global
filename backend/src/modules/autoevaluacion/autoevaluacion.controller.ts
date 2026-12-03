@@ -37,6 +37,7 @@ import { AlertasService } from './alertas/alertas.service';
 import { ExportacionesService } from './exportaciones/exportaciones.service';
 import { FichaDocenteService } from './ficha-docente/ficha-docente.service';
 import { ReglasCatalogoService } from './reglas/reglas-catalogo.service';
+import { TablroCarreraDiagnosticoService } from './tablero/tablero-carrera-diagnostico.service';
 
 const ROLES_MODAUT = [
   'ADMINISTRADOR_SISTEMA',
@@ -76,6 +77,7 @@ export class AutoevaluacionController {
     private readonly exportaciones: ExportacionesService,
     private readonly fichaDocente: FichaDocenteService,
     private readonly reglasCatalogo: ReglasCatalogoService,
+    private readonly diagnosticoCarrera: TablroCarreraDiagnosticoService,
   ) {}
 
   // ── Configuración por Facultad ──────────────────────────────────────────────
@@ -252,6 +254,25 @@ export class AutoevaluacionController {
     @Req() req: any,
   ) {
     return this.tableroCarrera.consultarAuditoriaDedicacion(carreraId, req.user.id, req.user.rol.nombre);
+  }
+
+  /**
+   * Diagnostica la clasificación de posgrado de los docentes elegibles de una carrera.
+   *
+   * Traza individualmente cada título ({tipo, tipoId, denominacion}) de cada docente
+   * y expone el estado de normalización, el nivel reconocido y la coherencia con el
+   * catálogo TipoPosgrado. Incluye la versión del backend vía RENDER_GIT_COMMIT.
+   *
+   * Seguridad: igual a auditoriaDedicacionCarrera — UUID v4 en path, usuarioId/rol del token.
+   */
+  @Post('tablero/carrera/:carreraId/diagnostico-posgrado')
+  @HttpCode(200)
+  @Roles(...ROLES_MODAUT)
+  async diagnosticoPosgradoCarrera(
+    @Param('carreraId', new ParseUUIDPipe({ version: '4' })) carreraId: string,
+    @Req() req: any,
+  ) {
+    return this.diagnosticoCarrera.diagnosticarPosgrado(carreraId, req.user.id, req.user.rol.nombre);
   }
 
   // ── Tablero por facultad ────────────────────────────────────────────────────

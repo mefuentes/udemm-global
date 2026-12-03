@@ -36,6 +36,7 @@ import { AlertasService } from '../alertas/alertas.service';
 import { ExportacionesService } from '../exportaciones/exportaciones.service';
 import { FichaDocenteService } from '../ficha-docente/ficha-docente.service';
 import { ReglasCatalogoService } from '../reglas/reglas-catalogo.service';
+import { TablroCarreraDiagnosticoService } from './tablero-carrera-diagnostico.service';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { EstadoCalculo } from '../types/estado-calculo.types';
@@ -284,6 +285,7 @@ async function crearApp(consultarCarrera: jest.Mock): Promise<INestApplication> 
       { provide: ExportacionesService, useValue: { exportarPorEjecucion: jest.fn(), exportarPorEntidad: jest.fn() } },
       { provide: FichaDocenteService, useValue: { obtenerFicha: jest.fn() } },
       { provide: ReglasCatalogoService, useValue: { listarCatalogo: jest.fn().mockReturnValue([]), obtenerFacultadesConConfig: jest.fn().mockResolvedValue([]) } },
+      { provide: TablroCarreraDiagnosticoService, useValue: { diagnosticarPosgrado: jest.fn() } },
     ],
   })
     .overrideGuard(JwtAuthGuard).useClass(MockJwtGuard)

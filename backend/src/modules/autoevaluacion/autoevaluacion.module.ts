@@ -34,6 +34,7 @@ import { FichaDocenteService } from './ficha-docente/ficha-docente.service';
 import { ReglasCatalogoService } from './reglas/reglas-catalogo.service';
 import { TipoDedicacionConeauService } from './catalogo/tipo-dedicacion-coneau.service';
 import { TipoPosgradoService } from './catalogo/tipo-posgrado.service';
+import { TablroCarreraDiagnosticoService } from './tablero/tablero-carrera-diagnostico.service';
 
 @Module({
   imports: [PrismaModule, ScopeModule, ParametrosModule],
@@ -70,6 +71,7 @@ import { TipoPosgradoService } from './catalogo/tipo-posgrado.service';
     ReglasCatalogoService,
     TipoDedicacionConeauService,
     TipoPosgradoService,
+    TablroCarreraDiagnosticoService,
   ],
   exports: [
     ConfigFacultadService,
@@ -103,6 +105,7 @@ import { TipoPosgradoService } from './catalogo/tipo-posgrado.service';
     ReglasCatalogoService,
     TipoDedicacionConeauService,
     TipoPosgradoService,
+    TablroCarreraDiagnosticoService,
   ],
 })
 export class AutoevaluacionModule {}

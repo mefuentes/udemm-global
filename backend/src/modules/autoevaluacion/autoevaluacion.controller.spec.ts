@@ -25,6 +25,7 @@ import { AlertasService } from './alertas/alertas.service';
 import { ExportacionesService } from './exportaciones/exportaciones.service';
 import { FichaDocenteService } from './ficha-docente/ficha-docente.service';
 import { ReglasCatalogoService } from './reglas/reglas-catalogo.service';
+import { TablroCarreraDiagnosticoService } from './tablero/tablero-carrera-diagnostico.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { EstadoCalculo } from './types/estado-calculo.types';
@@ -156,6 +157,9 @@ async function crearApp(overrides: {
       { provide: ReglasCatalogoService, useValue: {
         listarCatalogo: jest.fn().mockReturnValue([]),
         obtenerFacultadesConConfig: jest.fn().mockResolvedValue([]),
+      } },
+      { provide: TablroCarreraDiagnosticoService, useValue: {
+        diagnosticarPosgrado: jest.fn().mockResolvedValue({ versionBackend: { commit: null, fuente: 'NO_DISPONIBLE' }, carreraId: CAR_ID, totalDocentesElegibles: 0, resultadoFuncional: { doctorado: 0, maestria: 0, especializacion: 0, conPosgrado: 0 }, consistencia: { verificada: true, divergencia: false }, docentes: [], resumenEstados: { clasificados: 0, sinNivelReconocido: 0, sinTituloPosgrado: 0, jsonInvalido: 0, arrayVacio: 0, estructuraInvalida: 0 } }),
       } },
     ],
   })
@@ -821,5 +825,72 @@ describe('GET /autoevaluacion/tablero/carrera/:carreraId/docente/:docenteId', ()
     const [argDocId, argCarId] = obtenerFichaEnCarrera.mock.calls[0];
     expect(argDocId).toBe(DOC_ID);
     expect(argCarId).toBe(CAR_ID);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// POST /autoevaluacion/tablero/carrera/:carreraId/diagnostico-posgrado
+// Tests T26-T30 (controlador): autenticación, autorización, validación UUID
+// ════════════════════════════════════════════════════════════════════════════
+
+describe('POST /autoevaluacion/tablero/carrera/:carreraId/diagnostico-posgrado', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    ({ app } = await crearApp());
+  });
+
+  afterAll(async () => { await app.close(); });
+
+  const urlDiag = `/autoevaluacion/tablero/carrera/${CAR_ID}/diagnostico-posgrado`;
+
+  // T26 (controlador): sin token → 401
+  it('T26-ctrl: sin token → 401', () => {
+    return request(app.getHttpServer())
+      .post(urlDiag)
+      .expect(401);
+  });
+
+  // T27 (controlador): DOCENTE → 403
+  it('T27-ctrl: rol DOCENTE → 403', () => {
+    return request(app.getHttpServer())
+      .post(urlDiag)
+      .set('x-test-user', JSON.stringify(USR_DOCENTE))
+      .expect(403);
+  });
+
+  // T28 (controlador): ADMINISTRADOR_SISTEMA → 200
+  it('T28-ctrl: rol ADMINISTRADOR_SISTEMA → 200', () => {
+    return request(app.getHttpServer())
+      .post(urlDiag)
+      .set('x-test-user', JSON.stringify(USR_ADMIN))
+      .expect(200);
+  });
+
+  // T28b (controlador): todos los roles MODAUT → 200
+  it.each([USR_ADMIN, USR_SECRETA, USR_RECTO, USR_DECANO, USR_DIRECTOR])(
+    'T28b-ctrl: rol $rol.nombre → 200',
+    async (usr) => {
+      await request(app.getHttpServer())
+        .post(urlDiag)
+        .set('x-test-user', JSON.stringify(usr))
+        .expect(200);
+    },
+  );
+
+  // T29 (controlador): ADMINISTRATIVO → 403
+  it('T29-ctrl: rol ADMINISTRATIVO → 403', () => {
+    return request(app.getHttpServer())
+      .post(urlDiag)
+      .set('x-test-user', JSON.stringify(USR_ADMVO))
+      .expect(403);
+  });
+
+  // T30 (controlador): UUID inválido → 400 (ParseUUIDPipe)
+  it('T30-ctrl: UUID inválido en carreraId → 400', () => {
+    return request(app.getHttpServer())
+      .post('/autoevaluacion/tablero/carrera/no-es-uuid/diagnostico-posgrado')
+      .set('x-test-user', JSON.stringify(USR_ADMIN))
+      .expect(400);
   });
 });

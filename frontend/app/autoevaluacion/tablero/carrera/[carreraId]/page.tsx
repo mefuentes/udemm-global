@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { apiFetch, mensajeErrorHttp } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import type {
   AlertasDocente,
   AuditoriaDedicacionResponse,
@@ -73,6 +74,22 @@ const IcRefresh = () => (
     <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
   </svg>
 );
+
+// Ícono de diagnóstico — lupa pequeña
+const IcSearch = () => (
+  <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+  </svg>
+);
+
+// Roles que pueden ejecutar el diagnóstico de posgrados (mismo scope que MOD-AUT)
+const ROLES_DIAG_POSGRADO = new Set([
+  'ADMINISTRADOR_SISTEMA',
+  'SECRETARIA_ACADEMICA',
+  'RECTORADO',
+  'DECANO',
+  'DIRECTOR_CARRERA',
+]);
 
 // ── Componentes compartidos ──────────────────────────────────────────────────
 
@@ -1528,6 +1545,12 @@ function TablroCarreraInner() {
   const carreraId    = params.carreraId;
   const carreraLabel = searchParams.get('carrera') ?? '';
 
+  const { usuario } = useAuth();
+  const puedeUsarDiagnostico = ROLES_DIAG_POSGRADO.has(usuario?.rol.nombre ?? '');
+
+  const [cargandoDiag, setCargandoDiag] = useState(false);
+  const [errorDiag,    setErrorDiag]    = useState<string | null>(null);
+
   const [cargando, setCargando] = useState(true);
   const [error,    setError]    = useState<string | null>(null);
   const [dato,     setDato]     = useState<TablroCarreraResponse | null>(null);
@@ -1599,6 +1622,24 @@ function TablroCarreraInner() {
   }
 
   useEffect(() => { if (carreraId) cargarHistorial(); }, [carreraId, paginaHistorial]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Diagnóstico de posgrados (temporal — CP-POS-06) ───────────────────────
+  // Respuesta visible en DevTools → Red → diagnostico-posgrado → Respuesta.
+  async function ejecutarDiagnostico() {
+    if (cargandoDiag) return;
+    setCargandoDiag(true);
+    setErrorDiag(null);
+    try {
+      const res  = await apiFetch(`/autoevaluacion/tablero/carrera/${carreraId}/diagnostico-posgrado`, { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(mensajeErrorHttp(res, data, 'Error en diagnóstico de posgrados'));
+      // Resultado disponible en DevTools → Red → Response
+    } catch (e) {
+      setErrorDiag((e as Error).message);
+    } finally {
+      setCargandoDiag(false);
+    }
+  }
 
   async function cargarListado() {
     setCargandoListado(true);
@@ -1691,15 +1732,34 @@ function TablroCarreraInner() {
             </p>
           )}
         </div>
-        <button
-          onClick={cargar}
-          disabled={cargando}
-          className="flex items-center gap-1.5 text-xs font-semibold text-[#0f4c81] hover:bg-[#0f4c81]/8 active:bg-[#0f4c81]/15 px-3 py-2 rounded-lg border border-[#0f4c81]/15 transition-colors disabled:opacity-50 flex-shrink-0"
-        >
-          {cargando ? <IcSpinner sm /> : <IcRefresh />}
-          Actualizar
-        </button>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <button
+            onClick={cargar}
+            disabled={cargando}
+            className="flex items-center gap-1.5 text-xs font-semibold text-[#0f4c81] hover:bg-[#0f4c81]/8 active:bg-[#0f4c81]/15 px-3 py-2 rounded-lg border border-[#0f4c81]/15 transition-colors disabled:opacity-50"
+          >
+            {cargando ? <IcSpinner sm /> : <IcRefresh />}
+            Actualizar
+          </button>
+          {/* Botón temporal CP-POS-06 — retirar una vez resuelta la incidencia */}
+          {puedeUsarDiagnostico && (
+            <button
+              onClick={ejecutarDiagnostico}
+              disabled={cargandoDiag}
+              title="Diagnóstico de clasificación de posgrados. Resultado en DevTools → Red → Response."
+              className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 active:bg-amber-100 px-3 py-2 rounded-lg border border-amber-300 transition-colors disabled:opacity-50"
+            >
+              {cargandoDiag ? <IcSpinner sm /> : <IcSearch />}
+              {cargandoDiag ? 'Diagnosticando…' : 'Diagnóstico de posgrados'}
+            </button>
+          )}
+        </div>
       </div>
+      {errorDiag && (
+        <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-3 py-1.5 mb-3">
+          Diagnóstico: {errorDiag}
+        </p>
+      )}
 
       {/* Estado general */}
       {dato && (
