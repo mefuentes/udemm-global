@@ -1565,7 +1565,7 @@ function mkTituloPosgradoMulti(tipos: string[]): string {
 }
 
 describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
-  type CargoPairCP = { docenteId: string; cargoId: string; cargo: { nombre: string } };
+  type CargoPairCP = { docenteId: string; cargoId: string; cargo: { nombre: string }; designacion: { nombre: string } };
 
   /** Mock de Prisma para condicionesPlantell (H.3: fuente VinculacionCatedra). */
   function makePrismaCP(opts: {
@@ -1579,13 +1579,13 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
       docenteIds = ['d-1'],
       docentes = [{ id: 'd-1', tituloPosgrado: mkTituloPosgrado('MAESTRIA'), proyectosInvestigacionJson: null }],
       vincsConDesig = [{ id: 'vc-1', docenteId: 'd-1', designacion: { nombre: 'REGULAR RENTADO' } }],
-      cargosVigentes = [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } }],
+      cargosVigentes = [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }],
       throwOnDocente = false,
     } = opts;
 
     const vincsIds = docenteIds.map(id => ({ docenteId: id }));
     const cargosActivos = docenteIds.map((id, i) => ({
-      docenteId: id, cargoId: `act-${i}`, cargo: { nombre: 'PROFESOR TITULAR' },
+      docenteId: id, cargoId: `act-${i}`, cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' },
     }));
 
     return {
@@ -1606,10 +1606,11 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           const hasDocenteActivo = args.where?.docente?.activo === true;
 
           if (distinct.includes('materiaId') && !distinct.includes('cargoId')) return Promise.resolve([{ materiaId: 'm-1' }]);
-          if (hasDesignacion)                          return Promise.resolve(vincsConDesig);  // vincsConDesig
+          if (hasDesignacion && args.select?.id)       return Promise.resolve(vincsConDesig);  // vincsConDesig (tiene select.id)
+          if (hasDesignacion && args.select?.cargo)    return Promise.resolve(cargosVigentes); // cargosJerarquia JER-04
           if (!distinct.includes('cargoId'))           return Promise.resolve(vincsIds);       // IP-01 / vincsIds
-          // JER-02/JER-03: IP-02 + cargosJerarquia + IP-08 todos tienen docente.activo=true
-          if (hasDocenteActivo)                        return Promise.resolve(cargosVigentes);  // IP-02 + JER + IP-08
+          // JER-02/JER-03: IP-02 + IP-08 con distinct cargoId
+          if (hasDocenteActivo)                        return Promise.resolve(cargosVigentes);  // IP-02 + IP-08
           return Promise.resolve([]);
         }),
       },
@@ -1660,8 +1661,8 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
         { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
       ],
       cargosVigentes: [
-        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' } },
-        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
       ],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -1682,8 +1683,8 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
         { docenteId: 'd-2', designacion: { nombre: 'REGULAR AD HONOREM' } },
       ],
       cargosVigentes: [
-        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
       ],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -1717,8 +1718,8 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
   it('relacionPA reutiliza ip08: profesores y auxiliares tomados del resultado IP-08', async () => {
     const res = await makeSvcCP({
       cargosVigentes: [
-        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' } },
-        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
       ],
       docenteIds: ['d-1', 'd-2'],
       docentes: [
@@ -1739,8 +1740,8 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
   it('relacionPA.auxiliares = 0 cuando solo hay cargos de profesor', async () => {
     const res = await makeSvcCP({
       cargosVigentes: [
-        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' } },
-        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'Adjunto' } },
+        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'Adjunto' }, designacion: { nombre: 'REGULAR RENTADO' } },
       ],
       docenteIds: ['d-1', 'd-2'],
       docentes: [
@@ -1802,9 +1803,9 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
         { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
       ],
       cargosVigentes: [
-        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' } },
-        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'Titular' } },
-        { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'JTP' } },
+        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'Titular' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'Titular' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
       ],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -1848,7 +1849,7 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-4', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: ['d-1', 'd-2', 'd-3', 'd-4'].map((id, i) => ({
-          docenteId: id, cargoId: `c-${i}`, cargo: { nombre: 'PROFESOR TITULAR' },
+          docenteId: id, cargoId: `c-${i}`, cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' },
         })),
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -1874,7 +1875,7 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: ['d-1', 'd-2', 'd-3'].map((id, i) => ({
-          docenteId: id, cargoId: `c-${i}`, cargo: { nombre: 'PROFESOR TITULAR' },
+          docenteId: id, cargoId: `c-${i}`, cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' },
         })),
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -1900,7 +1901,7 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: ['d-1', 'd-2', 'd-3'].map((id, i) => ({
-          docenteId: id, cargoId: `c-${i}`, cargo: { nombre: 'PROFESOR TITULAR' },
+          docenteId: id, cargoId: `c-${i}`, cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' },
         })),
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -1942,7 +1943,7 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
         docenteIds: ['d-1'],
         docentes: [{ id: 'd-1', tituloPosgrado: mkTituloPosgrado('MAESTRIA'), proyectosInvestigacionJson: null }],
         vincsConDesig: [{ docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } }],
-        cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } }],
+        cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
       expect(res.ip05!.totalDocentes).toBe(1);
@@ -1961,8 +1962,8 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: [
-          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
         ],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -1987,8 +1988,8 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: [
-          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
         ],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2047,9 +2048,9 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: [
-          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
         ],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2073,9 +2074,9 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: [
-          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
         ],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2103,11 +2104,11 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-5', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: [
-          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-4', cargoId: 'c-4', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-5', cargoId: 'c-5', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-4', cargoId: 'c-4', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-5', cargoId: 'c-5', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
         ],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2139,8 +2140,8 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: [
-          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
         ],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2160,7 +2161,7 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { id: 'd-1', tituloPosgrado: mkTituloPosgradoMulti(['DOCTORADO', 'MAESTRIA']), proyectosInvestigacionJson: null },
         ],
         vincsConDesig: [{ docenteId: 'd-1', designacion: { nombre: 'CONTRATADO' } }],
-        cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } }],
+        cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
       const dp = res.condicionesPlantell!.desglosePosgrado!;
@@ -2223,11 +2224,11 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
           { docenteId: 'd-5', designacion: { nombre: 'CONTRATADO' } },
         ],
         cargosVigentes: [
-          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-4', cargoId: 'c-4', cargo: { nombre: 'PROFESOR TITULAR' } },
-          { docenteId: 'd-5', cargoId: 'c-5', cargo: { nombre: 'PROFESOR TITULAR' } },
+          { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-4', cargoId: 'c-4', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+          { docenteId: 'd-5', cargoId: 'c-5', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
         ],
       }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2249,7 +2250,7 @@ describe('TablroCarreraService — condicionesPlantell (B-03)', () => {
 // ── H.3 — condicionesPlantell: designación + jerarquía ───────────────────────
 
 describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerarquía)', () => {
-  type CargoPairCP = { docenteId: string; cargoId: string; cargo: { nombre: string } };
+  type CargoPairCP = { docenteId: string; cargoId: string; cargo: { nombre: string }; designacion: { nombre: string } };
 
   function makePrismaH3(opts: {
     docenteIds?: string[];
@@ -2261,11 +2262,11 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
       docenteIds = ['d-1'],
       docentes = [{ id: 'd-1', tituloPosgrado: null, proyectosInvestigacionJson: null }],
       vincsConDesig = [{ docenteId: 'd-1', designacion: { nombre: 'REGULAR RENTADO' } }],
-      cargosVigentes = [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } }],
+      cargosVigentes = [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }],
     } = opts;
 
     const vincsIds  = docenteIds.map(id => ({ docenteId: id }));
-    const cargosActivos = docenteIds.map((id, i) => ({ docenteId: id, cargoId: `act-${i}`, cargo: { nombre: 'PROFESOR TITULAR' } }));
+    const cargosActivos = docenteIds.map((id, i) => ({ docenteId: id, cargoId: `act-${i}`, cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }));
 
     return {
       carrera:     { findUnique: jest.fn().mockResolvedValue({ id: CAR_ID }) },
@@ -2277,10 +2278,11 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
         findMany: jest.fn().mockImplementation((args: any) => {
           const distinct = (args.distinct ?? []) as string[];
           if (distinct.includes('materiaId') && !distinct.includes('cargoId')) return Promise.resolve([{ materiaId: 'm-1' }]);
-          if (!!(args.select?.designacion))             return Promise.resolve(vincsConDesig);  // MOD-AUT-CP-DES-02
+          if (!!(args.select?.designacion) && args.select?.id)    return Promise.resolve(vincsConDesig);  // vincsConDesig (tiene select.id)
+          if (!!(args.select?.designacion) && args.select?.cargo) return Promise.resolve(cargosVigentes); // cargosJerarquia JER-04
           if (!distinct.includes('cargoId'))            return Promise.resolve(vincsIds);
-          // JER-02/JER-03: IP-02 + cargosJerarquia + IP-08 todos tienen docente.activo=true
-          if (args.where?.docente?.activo === true)     return Promise.resolve(cargosVigentes);  // IP-02 + JER + IP-08
+          // JER-02/JER-03: IP-02 + IP-08 con distinct cargoId
+          if (args.where?.docente?.activo === true)     return Promise.resolve(cargosVigentes);  // IP-02 + IP-08
           return Promise.resolve([]);
         }),
       },
@@ -2420,7 +2422,7 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
 
   it('CP-H3-09: PROFESOR TITULAR → jerarquía.profesores con un item, totalProfesores=1', async () => {
     const res = await makeSvcH3({
-      cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } }],
+      cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -2434,7 +2436,7 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
 
   it('CP-H3-10: JTP → jerarquía.auxiliares con un item, totalAuxiliares=1', async () => {
     const res = await makeSvcH3({
-      cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'JTP' } }],
+      cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } }],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -2457,8 +2459,8 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
         { docenteId: 'd-2', designacion: { nombre: 'CONTRATADO' } },
       ],
       cargosVigentes: [
-        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
       ],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2470,7 +2472,7 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
 
   it('CP-H3-12: cargo OTROS → otros=1, NO Auxiliar (alineado con IP-08 — MOD-AUT-CP-JER-01)', async () => {
     const res = await makeSvcH3({
-      cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' } }],
+      cargosVigentes: [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' }, designacion: { nombre: 'REGULAR RENTADO' } }],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -2521,9 +2523,9 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
         { docenteId: 'd-3', designacion: { nombre: 'CONTRATADO' } },
       ],
       cargosVigentes: [
-        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR ADJUNTO' } },
-        { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'JTP' } },
+        { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR ADJUNTO' }, designacion: { nombre: 'REGULAR RENTADO' } },
+        { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
       ],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
@@ -2563,7 +2565,7 @@ describe('TablroCarreraService — H.3 condicionesPlantell (designación + jerar
 // ── H.3 — condicionesPlantell: desgloseDesignacion (MOD-AUT-CP-DES-01) ───────
 
 describe('TablroCarreraService — desgloseDesignacion (MOD-AUT-CP-DES-01)', () => {
-  type CargoPairCP = { docenteId: string; cargoId: string; cargo: { nombre: string } };
+  type CargoPairCP = { docenteId: string; cargoId: string; cargo: { nombre: string }; designacion: { nombre: string } };
 
   function makePrismaDesig(opts: {
     docenteIds?: string[];
@@ -2573,11 +2575,11 @@ describe('TablroCarreraService — desgloseDesignacion (MOD-AUT-CP-DES-01)', () 
     const {
       docenteIds = ['d-1'],
       vincsConDesig = [{ docenteId: 'd-1', designacion: { nombre: 'REGULAR RENTADO' } }],
-      cargosVigentes = [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } }],
+      cargosVigentes = [{ docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }],
     } = opts;
     const docentes = docenteIds.map(id => ({ id, tituloPosgrado: null, proyectosInvestigacionJson: null }));
     const vincsIds  = docenteIds.map(id => ({ docenteId: id }));
-    const cargosActivos = docenteIds.map((id, i) => ({ docenteId: id, cargoId: `act-${i}`, cargo: { nombre: 'PROFESOR TITULAR' } }));
+    const cargosActivos = docenteIds.map((id, i) => ({ docenteId: id, cargoId: `act-${i}`, cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } }));
     return {
       carrera:     { findUnique: jest.fn().mockResolvedValue({ id: CAR_ID }) },
       planEstudio: { findMany: jest.fn().mockResolvedValue([{ id: 'plan-1', nombre: 'Plan 1', materias: [] }]) },
@@ -2588,7 +2590,8 @@ describe('TablroCarreraService — desgloseDesignacion (MOD-AUT-CP-DES-01)', () 
         findMany: jest.fn().mockImplementation((args: any) => {
           const distinct = (args.distinct ?? []) as string[];
           if (distinct.includes('materiaId') && !distinct.includes('cargoId')) return Promise.resolve([{ materiaId: 'm-1' }]);
-          if (!!(args.select?.designacion))             return Promise.resolve(vincsConDesig);  // MOD-AUT-CP-DES-02
+          if (!!(args.select?.designacion) && args.select?.id)    return Promise.resolve(vincsConDesig);  // vincsConDesig (tiene select.id)
+          if (!!(args.select?.designacion) && args.select?.cargo) return Promise.resolve(cargosVigentes); // cargosJerarquia JER-04
           if (!distinct.includes('cargoId'))            return Promise.resolve(vincsIds);
           if (args.where?.materia?.estado === 'ACTIVO') return Promise.resolve(cargosVigentes);
           if (args.where?.docente?.activo === true)     return Promise.resolve(cargosActivos);
@@ -2668,8 +2671,8 @@ describe('TablroCarreraService — desgloseDesignacion (MOD-AUT-CP-DES-01)', () 
     expect(d.interina.cantidad).toBe(0);
   });
 
-  it('CP-DES-07: conDesignacionRegular cuenta docentes únicos (no designaciones)', async () => {
-    // MOD-AUT-CP-DES-02: 1 docente con 2 designaciones regulares → conDesignacionRegular=1, regular.cantidad=2
+  it('CP-DES-07: conDesignacionRegular y regular.cantidad coinciden (ambos cuentan docentes únicos)', async () => {
+    // MOD-AUT-CP-DES-04: 1 docente con 2 designaciones regulares → conDesignacionRegular=1, regular.cantidad=1
     const res = await makeSvcDesig({
       docenteIds: ['d-1'],
       vincsConDesig: [
@@ -2679,12 +2682,12 @@ describe('TablroCarreraService — desgloseDesignacion (MOD-AUT-CP-DES-01)', () 
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
     const cp = res.condicionesPlantell!;
     expect(cp.conDesignacionRegular).toBe(1);                           // 1 docente único
-    expect(cp.desgloseDesignacion!.regular.cantidad).toBe(2);           // 2 designaciones
-    expect(cp.conDesignacionRegular).not.toBe(cp.desgloseDesignacion!.regular.cantidad);
+    expect(cp.desgloseDesignacion!.regular.cantidad).toBe(1);           // 1 docente único (DES-04)
+    expect(cp.conDesignacionRegular).toBe(cp.desgloseDesignacion!.regular.cantidad);
   });
 
-  it('CP-DES-08: conDesignacionInterina cuenta docentes únicos (no designaciones)', async () => {
-    // MOD-AUT-CP-DES-02: 1 docente con 2 designaciones interinas → conDesignacionInterina=1, interina.cantidad=2
+  it('CP-DES-08: conDesignacionInterina y interina.cantidad coinciden (ambos cuentan docentes únicos)', async () => {
+    // MOD-AUT-CP-DES-04: 1 docente con 2 designaciones interinas → conDesignacionInterina=1, interina.cantidad=1
     const res = await makeSvcDesig({
       docenteIds: ['d-1'],
       vincsConDesig: [
@@ -2694,12 +2697,15 @@ describe('TablroCarreraService — desgloseDesignacion (MOD-AUT-CP-DES-01)', () 
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
     const cp = res.condicionesPlantell!;
     expect(cp.conDesignacionInterina).toBe(1);                          // 1 docente único
-    expect(cp.desgloseDesignacion!.interina.cantidad).toBe(2);          // 2 designaciones
-    expect(cp.conDesignacionInterina).not.toBe(cp.desgloseDesignacion!.interina.cantidad);
+    expect(cp.desgloseDesignacion!.interina.cantidad).toBe(1);          // 1 docente único (DES-04)
+    expect(cp.conDesignacionInterina).toBe(cp.desgloseDesignacion!.interina.cantidad);
   });
 
-  it('CP-DES-09: escenario funcional INGENIERÍA INDUSTRIAL — NUEVO PROFE(4)+PROFE INDUSTRIAL(1)', async () => {
-    // MOD-AUT-CP-DES-02: cada vinculación cuenta individualmente (5 total)
+  it('CP-DES-09: escenario funcional — NUEVO PROFE(4 vics) + PROFE INDUSTRIAL(1 vic)', async () => {
+    // MOD-AUT-CP-DES-04: docentes únicos por tipo
+    // nuevo-profe tiene RR+RAH+IR+C → Regular=1, Interino=1, Contratado=1
+    // profe-industrial tiene RAH → Regular=1
+    // Regular = unión({nuevo-profe},{nuevo-profe,profe-industrial}) = {nuevo-profe,profe-industrial} = 2
     const res = await makeSvcDesig({
       docenteIds: ['nuevo-profe', 'profe-industrial'],
       vincsConDesig: [
@@ -2711,14 +2717,14 @@ describe('TablroCarreraService — desgloseDesignacion (MOD-AUT-CP-DES-01)', () 
       ],
     }).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
     const d = res.condicionesPlantell!.desgloseDesignacion!;
-    expect(d.regular.cantidad).toBe(3);       // RR(1) + RAH(2) = 3 designaciones
-    expect(d.regular.rentado).toBe(1);
-    expect(d.regular.adHonorem).toBe(2);
-    expect(d.interina.cantidad).toBe(1);
+    expect(d.regular.cantidad).toBe(2);       // {nuevo-profe, profe-industrial} (unión RR∪RAH)
+    expect(d.regular.rentado).toBe(1);        // solo nuevo-profe
+    expect(d.regular.adHonorem).toBe(2);      // nuevo-profe + profe-industrial
+    expect(d.interina.cantidad).toBe(1);      // solo nuevo-profe
     expect(d.interina.rentado).toBe(1);
     expect(d.interina.adHonorem).toBe(0);
-    expect(d.contratado.cantidad).toBe(1);
-    expect(d.totalDesignaciones).toBe(5);
+    expect(d.contratado.cantidad).toBe(1);    // solo nuevo-profe
+    expect(d.totalDocentes).toBe(2);          // denominador = totalDocentes de CP
   });
 
   it('CP-DES-10: sin docentes (NO_APLICA) → desgloseDesignacion ausente', async () => {
@@ -2812,19 +2818,19 @@ function makeSvcAuditoria(
 // ── H.3.1 — Jerarquía: filtros y clasificación ───────────────────────────────
 
 describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasificación)', () => {
-  type CargoPairH31 = { docenteId: string; cargoId: string; cargo: { nombre: string } };
+  type CargoPairH31 = { docenteId: string; cargoId: string; cargo: { nombre: string }; designacion: { nombre: string } };
 
   function makePrismaH31(cargosVigentes: CargoPairH31[] = [
-    { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+    { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
   ]) {
     const vincsIds     = [{ docenteId: 'd-1' }];
     const vincsConDesig = [{ docenteId: 'd-1', designacion: { nombre: 'REGULAR RENTADO' } }];
     const docentes      = [{ id: 'd-1', tituloPosgrado: null, proyectosInvestigacionJson: null, dedicacion: null }];
-    // Datos "contaminados" para detectar eliminación del filtro activo (JER-02/JER-03):
-    // si la query no incluye docente.activo=true, recibe este array con un auxiliar extra
+    // Datos "contaminados" para detectar eliminación del filtro activo en IP-02/IP-08 (JER-02/JER-03):
+    // si esas queries no incluyen docente.activo=true, reciben este array con un auxiliar extra
     const cargosComInactivos: CargoPairH31[] = [
       ...cargosVigentes,
-      { docenteId: 'd-inactivo', cargoId: 'ci-inactivo', cargo: { nombre: 'AYUDANTE GRADUADO' } },
+      { docenteId: 'd-inactivo', cargoId: 'ci-inactivo', cargo: { nombre: 'AYUDANTE GRADUADO' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ];
 
     return {
@@ -2837,10 +2843,11 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
         findMany: jest.fn().mockImplementation((args: any) => {
           const distinct = (args.distinct ?? []) as string[];
           if (distinct.includes('materiaId') && !distinct.includes('cargoId')) return Promise.resolve([{ materiaId: 'm-1' }]);
-          if (!!(args.select?.designacion))         return Promise.resolve(vincsConDesig);  // MOD-AUT-CP-DES-02
+          if (!!(args.select?.designacion) && args.select?.id)    return Promise.resolve(vincsConDesig);  // vincsConDesig (tiene select.id)
+          if (!!(args.select?.designacion) && args.select?.cargo) return Promise.resolve(cargosVigentes); // cargosJerarquia JER-04
           if (!distinct.includes('cargoId'))        return Promise.resolve(vincsIds);
-          // JER-02/JER-03: todas las queries con cargoId usan docente.activo=true
-          if (args.where?.docente?.activo === true) return Promise.resolve(cargosVigentes);   // IP-02 + JER + IP-08
+          // JER-02/JER-03: IP-02 + IP-08 con cargoId distinct usan docente.activo=true
+          if (args.where?.docente?.activo === true) return Promise.resolve(cargosVigentes);
           return Promise.resolve(cargosComInactivos); // sin activo → auxiliar extra → tests fallan
         }),
       },
@@ -2873,8 +2880,9 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
+    // MOD-AUT-CP-JER-04: cargosJerarquia tiene select.cargo && select.designacion, sin distinct
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
     expect(jerarquiaCall).toBeDefined();
     expect(jerarquiaCall!.where.docente?.activo).toBe(true);
@@ -2890,8 +2898,9 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
+    // MOD-AUT-CP-JER-04: cargosJerarquia tiene select.cargo && select.designacion, sin distinct
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
     expect(jerarquiaCall).toBeDefined();
     expect(jerarquiaCall!.where.materia).toBeUndefined();
@@ -2907,8 +2916,9 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
+    // MOD-AUT-CP-JER-04: cargosJerarquia tiene select.cargo && select.designacion, sin distinct
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
     expect(jerarquiaCall!.where.estado).toBe('APROBADA');
   });
@@ -2923,13 +2933,14 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
+    // MOD-AUT-CP-JER-04: cargosJerarquia tiene select.cargo && select.designacion, sin distinct
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
     expect(jerarquiaCall!.where.carreraId).toBe(CAR_ID);
   });
 
-  it('H.3.1-05: query cargosJerarquía usa distinct [docenteId, cargoId] — sin materiaId (MOD-AUT-CP-JER-01)', async () => {
+  it('H.3.1-05: query cargosJerarquía usa select.cargo y select.designacion, sin distinct (MOD-AUT-CP-JER-04)', async () => {
     const prisma = makePrismaH31();
     const svc = new TablroCarreraService(
       prisma as any, makeScope() as any, makeR15Mock() as any, makeR07Mock() as any,
@@ -2939,19 +2950,20 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
+    // MOD-AUT-CP-JER-04: dedup en memoria → sin distinct; identifica la query por select.cargo && select.designacion
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
-    expect(jerarquiaCall!.distinct).toContain('docenteId');
-    expect(jerarquiaCall!.distinct).toContain('cargoId');
-    expect(jerarquiaCall!.distinct).not.toContain('materiaId');
+    expect(jerarquiaCall!.select.cargo).toBeDefined();
+    expect(jerarquiaCall!.select.designacion).toBeDefined();
+    expect(jerarquiaCall!.distinct).toBeUndefined();
   });
 
   it('H.3.1-06: Profesor Titular, Asociado y Adjunto → profesores', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR ASOCIADO' } },
-      { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR ADJUNTO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR ASOCIADO' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'PROFESOR ADJUNTO' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -2964,9 +2976,9 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-07: Ayudante Graduado, No Graduado y JTP → auxiliares', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'AYUDANTE GRADUADO' } },
-      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'AYUDANTE NO GRADUADO' } },
-      { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'JTP' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'AYUDANTE GRADUADO' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'AYUDANTE NO GRADUADO' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-3', cargoId: 'c-3', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -2979,7 +2991,7 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-08: OTROS → otros=1, NO Auxiliar (alineado con IP-08 — MOD-AUT-CP-JER-01)', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -2991,8 +3003,8 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-09: docente con múltiples cargos → ambos cargos contados por separado', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3013,8 +3025,8 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-11: relación P/A refleja ip08 (no jerarquía directamente)', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     // relacionPA proviene de ip08, no del cálculo de jerarquía
@@ -3024,7 +3036,7 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-12: conDesignacionRegular/Interina no afectados por cambios de jerarquía', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const cp = res.condicionesPlantell!;
@@ -3072,9 +3084,9 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-15: docente inactivo NO contabiliza — el mock detecta ausencia del filtro activo', async () => {
     // Con el filtro activo correcto, el mock devuelve cargosVigentes (1 TITULAR).
-    // Sin el filtro, devolvería cargosComInactivos (incluye d-inactivo/AYUDANTE GRADUADO).
+    // Sin el filtro en IP-02/IP-08, devolvería cargosComInactivos (incluye d-inactivo/AYUDANTE GRADUADO).
     const res = await makeSvcH31([
-      { docenteId: 'd-activo', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-activo', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3084,8 +3096,8 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-16: 2 docentes activos con mismo cargoId → 2 pares (docenteId distintos)', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-titular', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-2', cargoId: 'c-titular', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-titular', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-titular', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3104,8 +3116,8 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-18: carrera con solo profesores activos → CP>0, CA=0 (escenario acreditación)', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR ADJUNTO' } },
-      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR ADJUNTO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR ADJUNTO' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR ADJUNTO' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3123,8 +3135,8 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 
   it('H.3.1-20: totalProfesores y totalAuxiliares de jerarquía coinciden con ip08.profesores/auxiliares (JER-02/JER-03)', async () => {
     const res = await makeSvcH31([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3139,18 +3151,18 @@ describe('TablroCarreraService — H.3.1 jerarquía del plantel (filtros + clasi
 // ── H.3.2 — Conteo por Docente–Materia (una asignación por docente-materia-cargo) ───
 
 describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (MOD-AUT-CP-JER-01)', () => {
-  type CargoPairH32 = { docenteId: string; cargoId: string; cargo: { nombre: string } };
+  type CargoPairH32 = { docenteId: string; cargoId: string; cargo: { nombre: string }; designacion: { nombre: string } };
 
   function makePrismaH32(cargosVigentes: CargoPairH32[] = [
-    { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+    { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
   ]) {
     const vincsIds      = [{ docenteId: 'd-1' }];
     const vincsConDesig = [{ docenteId: 'd-1', designacion: { nombre: 'REGULAR RENTADO' } }];
     const docentes      = [{ id: 'd-1', tituloPosgrado: null, proyectosInvestigacionJson: null }];
-    // Datos "contaminados" para detectar eliminación del filtro activo (JER-02/JER-03):
+    // Datos "contaminados" para detectar eliminación del filtro activo en IP-02/IP-08 (JER-02/JER-03):
     const cargosComInactivos: CargoPairH32[] = [
       ...cargosVigentes,
-      { docenteId: 'd-inactivo', cargoId: 'ci-inactivo', cargo: { nombre: 'AYUDANTE GRADUADO' } },
+      { docenteId: 'd-inactivo', cargoId: 'ci-inactivo', cargo: { nombre: 'AYUDANTE GRADUADO' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ];
 
     return {
@@ -3163,10 +3175,11 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
         findMany: jest.fn().mockImplementation((args: any) => {
           const distinct = (args.distinct ?? []) as string[];
           if (distinct.includes('materiaId') && !distinct.includes('cargoId')) return Promise.resolve([{ materiaId: 'm-1' }]);
-          if (!!(args.select?.designacion))         return Promise.resolve(vincsConDesig);  // MOD-AUT-CP-DES-02
+          if (!!(args.select?.designacion) && args.select?.id)    return Promise.resolve(vincsConDesig);  // vincsConDesig (tiene select.id)
+          if (!!(args.select?.designacion) && args.select?.cargo) return Promise.resolve(cargosVigentes); // cargosJerarquia JER-04
           if (!distinct.includes('cargoId'))        return Promise.resolve(vincsIds);
-          // JER-02/JER-03: todas las queries con cargoId usan docente.activo=true
-          if (args.where?.docente?.activo === true) return Promise.resolve(cargosVigentes);   // IP-02 + JER + IP-08
+          // JER-02/JER-03: IP-02 + IP-08 con cargoId distinct usan docente.activo=true
+          if (args.where?.docente?.activo === true) return Promise.resolve(cargosVigentes);
           return Promise.resolve(cargosComInactivos); // sin activo → auxiliar extra → tests fallan
         }),
       },
@@ -3193,7 +3206,7 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
 
   it('H.3.2-01: 1 docente titular en 1 cargo → totalProfesores=1', async () => {
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3202,12 +3215,12 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
     expect(j.otros).toBe(0);
   });
 
-  it('H.3.2-02: 1 docente con mismo cargoId duplicado → totalProfesores=1 (dedup por docenteId+cargoId)', async () => {
-    // Prisma devuelve 2 filas con mismo docenteId+cargoId (distintas materias antes del fix).
-    // La utilidad deduplica: 1 par único (d-1, c-1) → totalProfesores=1
+  it('H.3.2-02: 1 docente con mismo cargoId duplicado → totalProfesores=1 (dedup por docenteId+cargoId+designacion)', async () => {
+    // Prisma devuelve 2 filas con mismo docenteId+cargoId+designacion (distintas materias).
+    // La utilidad deduplica: 1 triple único (d-1, c-1, REGULAR RENTADO) → totalProfesores=1
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3218,11 +3231,11 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
   });
 
   it('H.3.2-03: 2 docentes con mismo cargo, 1 con duplicado → totalProfesores=2', async () => {
-    // d-1/c-1 aparece 2 veces (dedup a 1) + d-2/c-2 → 2 pares únicos
+    // d-1/c-1/RR aparece 2 veces (dedup a 1) + d-2/c-2/RR → 2 triples únicos
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3232,8 +3245,8 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
 
   it('H.3.2-04: 1 docente con TITULAR (c-1) y JTP (c-2) → totalProfesores=1, totalAuxiliares=1', async () => {
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3242,12 +3255,12 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
     expect(j.otros).toBe(0);
   });
 
-  it('H.3.2-05: profesores[cargo].cargos refleja pares docente-cargo únicos, no asignaciones-materia', async () => {
-    // 1 docente con mismo cargoId duplicado 3 veces → dedup a 1 → TITULAR.cargos=1
+  it('H.3.2-05: profesores[cargo].cargos refleja triples docente-cargo-designacion únicos, no asignaciones-materia', async () => {
+    // 1 docente con mismo triple duplicado 3 veces → dedup a 1 → TITULAR.cargos=1
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3262,7 +3275,7 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
   it('H.3.2-06: OTROS → otros=1, NO Auxiliar (alineado con IP-08)', async () => {
     // MOD-AUT-CP-JER-01: categorizarCargo trata OTROS como desconocido (→ otros), igual que IP-08
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'OTROS' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3275,7 +3288,7 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
   it('H.3.2-07: cargo desconocido (no canónico) → jerarquia.otros=1, NO Auxiliar', async () => {
     // 'INVESTIGADOR' no está en CARGOS_PROFESOR ni CARGOS_AUXILIAR
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'INVESTIGADOR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'INVESTIGADOR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const j = res.condicionesPlantell!.jerarquia!;
@@ -3287,7 +3300,7 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
 
   // ── Verificación de args de la query (H.3.2-08 a H.3.2-10) ──────────────────
 
-  it('H.3.2-08: select en query cargosJerarquía NO incluye materiaId; sí docenteId y cargoId', async () => {
+  it('H.3.2-08: select en query cargosJerarquía incluye cargo y designacion; NO materiaId (MOD-AUT-CP-JER-04)', async () => {
     const prisma = makePrismaH32();
     const svc = new TablroCarreraService(
       prisma as any, makeScope() as any, makeR15Mock() as any, makeR07Mock() as any,
@@ -3297,9 +3310,9 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
-    // La query de jerarquía/IP-08 tiene distinct:[docenteId,cargoId] sin designacion en select
+    // MOD-AUT-CP-JER-04: cargosJerarquia tiene select.cargo && select.designacion, sin distinct
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
     expect(jerarquiaCall).toBeDefined();
     expect(jerarquiaCall!.select.docenteId).toBe(true);
@@ -3307,7 +3320,7 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
     expect(jerarquiaCall!.select.materiaId).toBeFalsy();
   });
 
-  it('H.3.2-09: distinct en query cargosJerarquía es [docenteId, cargoId] — sin materiaId', async () => {
+  it('H.3.2-09: query cargosJerarquía usa select.cargo y select.designacion, sin distinct (MOD-AUT-CP-JER-04)', async () => {
     const prisma = makePrismaH32();
     const svc = new TablroCarreraService(
       prisma as any, makeScope() as any, makeR15Mock() as any, makeR07Mock() as any,
@@ -3317,12 +3330,13 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
+    // MOD-AUT-CP-JER-04: dedup en memoria → sin distinct; identifica la query por select.cargo && select.designacion
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
-    expect(jerarquiaCall!.distinct).toContain('docenteId');
-    expect(jerarquiaCall!.distinct).toContain('cargoId');
-    expect(jerarquiaCall!.distinct).not.toContain('materiaId');
+    expect(jerarquiaCall!.select.cargo).toBeDefined();
+    expect(jerarquiaCall!.select.designacion).toBeDefined();
+    expect(jerarquiaCall!.distinct).toBeUndefined();
   });
 
   it('H.3.2-10: where de la query incluye estado=APROBADA, carreraId y docente.activo=true (JER-02)', async () => {
@@ -3335,8 +3349,9 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
     await svc.consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const calls = (prisma.vinculacionCatedra.findMany as jest.Mock).mock.calls.map(c => c[0]);
+    // MOD-AUT-CP-JER-04: cargosJerarquia tiene select.cargo && select.designacion, sin distinct
     const jerarquiaCall = calls.find((a: any) =>
-      (a.distinct ?? []).includes('cargoId') && !a.select?.designacion && a.where?.docente?.activo === true,
+      a.select?.cargo && a.select?.designacion && a.where?.docente?.activo === true,
     );
     expect(jerarquiaCall!.where.estado).toBe('APROBADA');
     expect(jerarquiaCall!.where.carreraId).toBe(CAR_ID);
@@ -3348,8 +3363,8 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
 
   it('H.3.2-11: regresión — conPosgrado/conInvestigacion no afectados por cambio de distinct', async () => {
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const cp = res.condicionesPlantell!;
@@ -3360,8 +3375,8 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
 
   it('H.3.2-12: regresión — conDesignacionRegular/Interina no afectados por cambio de distinct', async () => {
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     const cp = res.condicionesPlantell!;
@@ -3371,8 +3386,8 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
 
   it('H.3.2-13: regresión — IP-02 (cargos docentes vigentes con docente.activo) no afectado', async () => {
     const prisma = makePrismaH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]);
     const svc = new TablroCarreraService(
       prisma as any, makeScope() as any, makeR15Mock() as any, makeR07Mock() as any,
@@ -3388,8 +3403,8 @@ describe('TablroCarreraService — H.3.2 jerarquía: conteo por docente-cargo (M
 
   it('H.3.2-14: regresión — IP-08 y jerarquía usan el mismo universo de docentes activos (JER-02/JER-03)', async () => {
     const res = await makeSvcH32([
-      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' } },
-      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' } },
+      { docenteId: 'd-1', cargoId: 'c-1', cargo: { nombre: 'PROFESOR TITULAR' }, designacion: { nombre: 'REGULAR RENTADO' } },
+      { docenteId: 'd-2', cargoId: 'c-2', cargo: { nombre: 'JTP' }, designacion: { nombre: 'REGULAR RENTADO' } },
     ]).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre);
 
     // IP-08 usa IP-08 route (sin materia.estado='ACTIVO'), no jerarquía → debe estar CALCULADO

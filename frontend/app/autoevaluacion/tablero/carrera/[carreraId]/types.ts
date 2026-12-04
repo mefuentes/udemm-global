@@ -321,13 +321,13 @@ export interface DesglosePosgradoResponse {
   especializacion: number;
 }
 
-/** Desglose de designaciones académicas elegibles por tipo CONEAU (MOD-AUT-CP-DES-02). */
+/** Desglose de designaciones académicas elegibles por docente único y tipo CONEAU (MOD-AUT-CP-DES-04). */
 export interface DesgloseDesignacionResponse {
   regular:    { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
   interina:   { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
   contratado: { cantidad: number; porcentaje: number };
-  /** Denominador: total de designaciones clasificadas elegibles. */
-  totalDesignaciones: number;
+  /** Denominador: total de docentes elegibles CP (incluye docentes sin designación reconocida). */
+  totalDocentes: number;
 }
 
 /** Bloque "Condiciones del plantel" CONEAU (FSD §9.2, B-03). */

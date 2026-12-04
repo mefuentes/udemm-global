@@ -1082,12 +1082,11 @@ export class TablroCarreraService {
         where: { carreraId, estado: 'APROBADA', docente: { activo: true } },
         select: { id: true, docenteId: true, designacion: { select: { nombre: true } } },
       }),
-      // MOD-AUT-CP-JER-01: deduplica por (docenteId, cargoId)
+      // MOD-AUT-CP-JER-04: deduplica por (docenteId, cargoId, tipoDesignacion) en memoria
       // MOD-AUT-CP-JER-02: mismo universo que vincsIds — solo docentes activos
       this.prisma.vinculacionCatedra.findMany({
         where: { carreraId, estado: 'APROBADA', docente: { activo: true } },
-        select: { docenteId: true, cargoId: true, cargo: { select: { nombre: true } } },
-        distinct: ['docenteId', 'cargoId'],
+        select: { docenteId: true, cargoId: true, cargo: { select: { nombre: true } }, designacion: { select: { nombre: true } } },
       }),
     ]);
 
@@ -1106,8 +1105,8 @@ export class TablroCarreraService {
       .filter(nombre => (posgradoConteo.get(nombre) ?? 0) > 0)
       .map(nombre => ({ tipo: nombre, docentes: posgradoConteo.get(nombre)! }));
 
-    // MOD-AUT-CP-DES-02: conteo de designaciones (no docentes); denominar de porcentajes = totalDesignaciones
-    const desgloseDesignacion: DesgloseDesignacionDto = calcularDesgloseDesignacion(vincsConDesig);
+    // MOD-AUT-CP-DES-04: docentes únicos por tipo; denominador = totalDocentes de CP
+    const desgloseDesignacion: DesgloseDesignacionDto = calcularDesgloseDesignacion(vincsConDesig, docenteIds.length);
 
     // conDesignacionRegular/Interina: docentes únicos para IP-07 (denominador = totalDocentes)
     const regularSet  = new Set<string>();
@@ -1153,7 +1152,7 @@ export class TablroCarreraService {
       .filter(cat => coneauConteo.has(cat))
       .map(cat => ({ categoria: cat, docentes: coneauConteo.get(cat)! }));
 
-    // MOD-AUT-CP-JER-01: deduplica por (docenteId, cargoId), alineado con IP-08
+    // MOD-AUT-CP-JER-04: deduplica por (docenteId, cargoId, tipoDesignacion) en memoria
     const jerarquia: JerarquiaDetalleDto = calcularJerarquiaPlantel(cargosJerarquia);
 
     return {

@@ -1,7 +1,7 @@
 import { calcularJerarquiaPlantel, CargoParaJerarquia } from './jerarquia-plantel.utils';
 
-function c(docenteId: string, cargoId: string, nombre: string): CargoParaJerarquia {
-  return { docenteId, cargoId, cargo: { nombre } };
+function c(docenteId: string, cargoId: string, nombre: string, des = 'REGULAR RENTADO'): CargoParaJerarquia {
+  return { docenteId, cargoId, cargo: { nombre }, designacion: { nombre: des } };
 }
 
 describe('calcularJerarquiaPlantel', () => {
@@ -113,7 +113,7 @@ describe('calcularJerarquiaPlantel', () => {
     expect(r.profesores[0].cargos).toBe(1);
   });
 
-  it('T13: totalProfesores + totalAuxiliares + otros = pares únicos (docenteId, cargoId)', () => {
+  it('T13: totalProfesores + totalAuxiliares + otros = triples únicos (docenteId, cargoId, tipoDesignacion)', () => {
     const r = calcularJerarquiaPlantel([
       c('d-1', 'cg-1', 'TITULAR'),
       c('d-1', 'cg-1', 'TITULAR'),  // dup
@@ -292,8 +292,9 @@ describe('calcularJerarquiaPlantel', () => {
     expect(ratio).toBe(2.0);
   });
 
-  it('T34: IP-08 y jerarquiaPlantel producen mismos P/A con mismos datos', () => {
-    // Ambos usarán exactamente el mismo conjunto de pares (docenteId, cargoId)
+  it('T34: con misma designación por docente/cargo, jerarquiaPlantel JER-04 coincide con IP-08', () => {
+    // JER-04: si cada (docenteId, cargoId) tiene solo 1 tipoDesignacion, el resultado es idéntico a JER-01.
+    // La divergencia aparece cuando un docente tiene el mismo cargo con distintas designaciones.
     const vincs: CargoParaJerarquia[] = [
       c('d-1', 'cg-1', 'ADJUNTO'),
       c('d-2', 'cg-2', 'JTP'),
@@ -304,4 +305,208 @@ describe('calcularJerarquiaPlantel', () => {
     expect(r.totalProfesores).toBe(2);
     expect(r.totalAuxiliares).toBe(1);
   });
+});
+
+// ── MOD-AUT-CP-JER-04: nueva deduplicación (docenteId, cargoId, tipoDesignacion) ──
+
+describe('calcularJerarquiaPlantel (MOD-AUT-CP-JER-04)', () => {
+
+  // JER04-T01: 1 docente, 1 cargo, 1 designación → 1 cargo
+  it('JER04-T01: 1 docente, 1 cargo, 1 designación → 1 cargo contabilizado', () => {
+    const r = calcularJerarquiaPlantel([c('d-1', 'cg-1', 'PROFESOR ADJUNTO', 'REGULAR RENTADO')]);
+    expect(r.totalProfesores).toBe(1);
+  });
+
+  // JER04-T02: 1 docente, varias materias, mismo cargo Y misma designación → 1 cargo (dedup)
+  it('JER04-T02: 1 docente, 3 materias, mismo cargo y misma designación → 1 cargo (dedup)', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+    ]);
+    expect(r.totalProfesores).toBe(1);
+    expect(r.profesores[0].cargos).toBe(1);
+  });
+
+  // JER04-T03: 1 docente, mismo cargo, 2 designaciones distintas → 2 cargos
+  it('JER04-T03: 1 docente, mismo cargoId, 2 designaciones → 2 cargos contabilizados', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR AD HONOREM'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),
+    ]);
+    expect(r.totalProfesores).toBe(2);
+    expect(r.profesores[0].cargos).toBe(2);
+  });
+
+  // JER04-T04: 1 docente, mismo cargo, 5 designaciones → 5 cargos
+  it('JER04-T04: 1 docente, mismo cargoId, 5 designaciones → 5 cargos', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR AD HONOREM'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'INTERINO RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'INTERINO AD HONOREM'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),
+    ]);
+    expect(r.totalProfesores).toBe(5);
+  });
+
+  // JER04-T05: 1 docente, 2 cargos diferentes, misma designación → 2 cargos
+  it('JER04-T05: 1 docente, 2 cargos distintos, misma designación → 2 cargos', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-tit', 'PROFESOR TITULAR', 'REGULAR RENTADO'),
+    ]);
+    expect(r.totalProfesores).toBe(2);
+  });
+
+  // JER04-T06: 1 docente, 2 cargos, 2 designaciones por cargo → 4 cargos
+  it('JER04-T06: 1 docente, 2 cargos × 2 designaciones → 4 cargos', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),
+      c('d-1', 'cg-tit', 'PROFESOR TITULAR', 'REGULAR RENTADO'),
+      c('d-1', 'cg-tit', 'PROFESOR TITULAR', 'INTERINO RENTADO'),
+    ]);
+    expect(r.totalProfesores).toBe(4);
+  });
+
+  // JER04-T07: 2 docentes, mismo cargo, misma designación → 2 cargos
+  it('JER04-T07: 2 docentes, mismo cargoId y designación → 2 cargos (docenteIds distintos)', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-2', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+    ]);
+    expect(r.totalProfesores).toBe(2);
+    expect(r.profesores[0].cargos).toBe(2);
+  });
+
+  // JER04-T08: combinaciones repetidas en varias materias no incrementan el resultado
+  it('JER04-T08: triples repetidos en varias materias no incrementan el resultado', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-1', 'PROFESOR ADJUNTO', 'REGULAR AD HONOREM'),
+      c('d-1', 'cg-1', 'PROFESOR ADJUNTO', 'REGULAR AD HONOREM'),  // misma triple
+      c('d-1', 'cg-1', 'PROFESOR ADJUNTO', 'REGULAR AD HONOREM'),  // misma triple
+      c('d-2', 'cg-2', 'JTP',              'INTERINO RENTADO'),
+      c('d-2', 'cg-2', 'JTP',              'INTERINO RENTADO'),    // misma triple
+    ]);
+    expect(r.totalProfesores).toBe(1);
+    expect(r.totalAuxiliares).toBe(1);
+  });
+
+  // JER04-T13: universo vacío → todos ceros
+  it('JER04-T13: universo vacío → todos ceros y arrays vacíos', () => {
+    const r = calcularJerarquiaPlantel([]);
+    expect(r.totalProfesores).toBe(0);
+    expect(r.totalAuxiliares).toBe(0);
+    expect(r.otros).toBe(0);
+    expect(r.profesores).toHaveLength(0);
+    expect(r.auxiliares).toHaveLength(0);
+  });
+
+  // JER04-T14: designación "desconocida" — el triple se cuenta, cargo clasificado por nombre de cargo
+  it('JER04-T14: designación desconocida → cargo clasificado por cargo.nombre, triple contado', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'DESIGNACION DESCONOCIDA'),
+    ]);
+    expect(r.totalProfesores).toBe(1);
+    expect(r.totalAuxiliares).toBe(0);
+  });
+
+  // JER04-T15: dos combinaciones con distinta designación, una conocida y una desconocida
+  it('JER04-T15: mismo docente/cargo con designación conocida y desconocida → 2 cargos distintos', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'DESIGNACION DESCONOCIDA'),
+    ]);
+    expect(r.totalProfesores).toBe(2);
+  });
+
+  // JER04-T16: caso completo PROFE NUEVO (Adjunto=2, Titular=2, totalProfesores=4)
+  it('JER04-T16: PROFE NUEVO — Adj×RAH + Adj×C + Tit×RR + Tit×IR → Adj=2, Tit=2, totalP=4', () => {
+    const vincs: CargoParaJerarquia[] = [
+      c('profe-nuevo', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR AD HONOREM'),  // ANALISIS NUMERICO
+      c('profe-nuevo', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),           // MATEMATICA I
+      c('profe-nuevo', 'cg-tit', 'PROFESOR TITULAR', 'REGULAR RENTADO'),      // ECONOMIA GENERAL
+      c('profe-nuevo', 'cg-tit', 'PROFESOR TITULAR', 'INTERINO RENTADO'),     // ELECTROTECNIA
+    ];
+    const r = calcularJerarquiaPlantel(vincs);
+    expect(r.totalProfesores).toBe(4);
+    expect(r.totalAuxiliares).toBe(0);
+    const adj  = r.profesores.find(p => p.cargo === 'PROFESOR ADJUNTO');
+    const tit  = r.profesores.find(p => p.cargo === 'PROFESOR TITULAR');
+    expect(adj?.cargos).toBe(2);
+    expect(tit?.cargos).toBe(2);
+  });
+
+  // JER04-T17: auxiliar con mismo cargo y distintas designaciones → cargos únicos
+  it('JER04-T17: auxiliar JTP con 2 designaciones → 2 cargos auxiliares', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-jtp', 'JTP', 'REGULAR RENTADO'),
+      c('d-1', 'cg-jtp', 'JTP', 'CONTRATADO'),
+    ]);
+    expect(r.totalAuxiliares).toBe(2);
+    expect(r.totalProfesores).toBe(0);
+    expect(r.auxiliares[0].cargos).toBe(2);
+  });
+
+  // JER04-T18: P/A con docentes que poseen múltiples designaciones en el mismo cargo
+  it('JER04-T18: P/A refleja nuevas combinaciones únicas cuando hay múltiples designaciones', () => {
+    // 1 Prof con 2 designaciones en mismo cargo → 2P; 1 Aux con 1 designación → 1A; ratio=2
+    const r = calcularJerarquiaPlantel([
+      c('d-prof', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-prof', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),
+      c('d-aux',  'cg-jtp', 'JTP',              'REGULAR RENTADO'),
+    ]);
+    expect(r.totalProfesores).toBe(2);
+    expect(r.totalAuxiliares).toBe(1);
+    const ratio = r.totalAuxiliares > 0
+      ? Math.round((r.totalProfesores / r.totalAuxiliares) * 10) / 10
+      : null;
+    expect(ratio).toBe(2.0);
+  });
+
+  // JER04-T19: ausencia de auxiliares — sin NaN ni Infinity
+  it('JER04-T19: sin auxiliares — totalAuxiliares=0, sin NaN ni Infinity en ratio externo', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),
+    ]);
+    expect(r.totalAuxiliares).toBe(0);
+    expect(r.totalProfesores).toBe(2);
+    // El cálculo de ratio es responsabilidad del llamador (no de la utility)
+    const ratio = r.totalAuxiliares === 0 ? null : r.totalProfesores / r.totalAuxiliares;
+    expect(ratio).toBeNull();
+  });
+
+  // JER04-T20: independencia del orden de las vinculaciones
+  it('JER04-T20: el resultado no depende del orden de las vinculaciones', () => {
+    const orden1: CargoParaJerarquia[] = [
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),
+      c('d-2', 'cg-tit', 'PROFESOR TITULAR', 'INTERINO RENTADO'),
+      c('d-3', 'cg-jtp', 'JTP',              'REGULAR AD HONOREM'),
+    ];
+    const orden2: CargoParaJerarquia[] = [
+      c('d-3', 'cg-jtp', 'JTP',              'REGULAR AD HONOREM'),
+      c('d-2', 'cg-tit', 'PROFESOR TITULAR', 'INTERINO RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'CONTRATADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+    ];
+    const r1 = calcularJerarquiaPlantel(orden1);
+    const r2 = calcularJerarquiaPlantel(orden2);
+    expect(r1.totalProfesores).toBe(r2.totalProfesores);
+    expect(r1.totalAuxiliares).toBe(r2.totalAuxiliares);
+    expect(r1.otros).toBe(r2.otros);
+  });
+
+  // JER04-T21: normalización case/trim en tipoDesignacion
+  it('JER04-T21: mismo (docente, cargo, desig) con distinta capitalización → 1 cargo (normalizado)', () => {
+    const r = calcularJerarquiaPlantel([
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'regular rentado'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', 'REGULAR RENTADO'),
+      c('d-1', 'cg-adj', 'PROFESOR ADJUNTO', '  Regular Rentado  '),
+    ]);
+    expect(r.totalProfesores).toBe(1);
+  });
+
 });

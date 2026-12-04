@@ -429,13 +429,16 @@ export interface DesglosePosgradoDto {
   especializacion: number;
 }
 
-/** Desglose de designaciones académicas elegibles por tipo CONEAU (MOD-AUT-CP-DES-02). */
+/** Desglose de designaciones académicas elegibles por docente único y tipo CONEAU (MOD-AUT-CP-DES-04). */
 export interface DesgloseDesignacionDto {
   regular:    { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
   interina:   { cantidad: number; porcentaje: number; rentado: number; adHonorem: number };
   contratado: { cantidad: number; porcentaje: number };
-  /** regular.cantidad + interina.cantidad + contratado.cantidad. Denominador de los porcentajes. */
-  totalDesignaciones: number;
+  /**
+   * Total de docentes elegibles CP (denominador de los porcentajes).
+   * Incluye docentes sin designación reconocida.
+   */
+  totalDocentes: number;
 }
 
 /**

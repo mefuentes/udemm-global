@@ -6,431 +6,448 @@ let _idSeq = 0;
 function resetIds() { _idSeq = 0; }
 
 /** Vinculación con id único autogenerado. */
-function vinc(nombre: string): DocenteConDesignacion {
-  return { id: `vc-${++_idSeq}`, designacion: { nombre } };
+function vinc(docenteId: string, nombre: string): DocenteConDesignacion {
+  return { id: `vc-${++_idSeq}`, docenteId, designacion: { nombre } };
 }
 
-/** Vinculación con id explícito (para tests de dedup técnica). */
-function vincId(id: string, nombre: string): DocenteConDesignacion {
-  return { id, designacion: { nombre } };
+/** Vinculación con id explícito (para tests de dedup técnica por VinculacionCatedra.id). */
+function vincId(id: string, docenteId: string, nombre: string): DocenteConDesignacion {
+  return { id, docenteId, designacion: { nombre } };
 }
 
 beforeEach(() => resetIds());
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
+// ── Tests MOD-AUT-CP-DES-04 ───────────────────────────────────────────────────
 
-describe('calcularDesgloseDesignacion (MOD-AUT-CP-DES-02)', () => {
+describe('calcularDesgloseDesignacion (MOD-AUT-CP-DES-04)', () => {
 
-  // ── T01-T05: una designación, una vinculación ─────────────────────────────
+  // ── T01-T12: reglas de deduplicación por docente único ────────────────────
 
-  it('T01: una designación REGULAR RENTADO → Regular=1, Rentado=1, AdHonorem=0', () => {
-    const r = calcularDesgloseDesignacion([vinc('REGULAR RENTADO')]);
+  it('T01: un docente con una vinculación RR → Regular=1, Rentado=1, pct=100%', () => {
+    const r = calcularDesgloseDesignacion([vinc('d1', 'REGULAR RENTADO')], 1);
     expect(r.regular.cantidad).toBe(1);
     expect(r.regular.rentado).toBe(1);
     expect(r.regular.adHonorem).toBe(0);
     expect(r.interina.cantidad).toBe(0);
     expect(r.contratado.cantidad).toBe(0);
-    expect(r.totalDesignaciones).toBe(1);
+    expect(r.regular.porcentaje).toBe(100);
+    expect(r.totalDocentes).toBe(1);
   });
 
-  it('T02: una designación REGULAR AD HONOREM → Regular=1, Rentado=0, AdHonorem=1', () => {
-    const r = calcularDesgloseDesignacion([vinc('REGULAR AD HONOREM')]);
+  it('T02: un docente con múltiples vinculaciones RR → contabilizar una vez (Regular=1, RR=1)', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'REGULAR RENTADO'),
+    ], 1);
     expect(r.regular.cantidad).toBe(1);
-    expect(r.regular.rentado).toBe(0);
-    expect(r.regular.adHonorem).toBe(1);
-    expect(r.interina.cantidad).toBe(0);
-    expect(r.contratado.cantidad).toBe(0);
-    expect(r.totalDesignaciones).toBe(1);
+    expect(r.regular.rentado).toBe(1);
+    expect(r.regular.adHonorem).toBe(0);
+    expect(r.totalDocentes).toBe(1);
   });
 
-  it('T03: una designación INTERINO RENTADO → Interino=1, Rentado=1, AdHonorem=0', () => {
-    const r = calcularDesgloseDesignacion([vinc('INTERINO RENTADO')]);
+  it('T03: un docente con múltiples vinculaciones RAH → contabilizar una vez (Regular=1, RAH=1)', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR AD HONOREM'),
+      vinc('d1', 'REGULAR AD HONOREM'),
+    ], 1);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.regular.adHonorem).toBe(1);
+    expect(r.regular.rentado).toBe(0);
+    expect(r.totalDocentes).toBe(1);
+  });
+
+  it('T04: un docente con RR y RAH → RR=1, RAH=1, Regular=1 (unión, no suma)', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'REGULAR AD HONOREM'),
+    ], 1);
+    expect(r.regular.rentado).toBe(1);
+    expect(r.regular.adHonorem).toBe(1);
+    expect(r.regular.cantidad).toBe(1);    // unión: d1 ∈ RR ∪ RAH = {d1}
+    expect(r.totalDocentes).toBe(1);
+  });
+
+  it('T05: un docente con múltiples vinculaciones IR → contabilizar una vez (Interino=1, IR=1)', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'INTERINO RENTADO'),
+      vinc('d1', 'INTERINO RENTADO'),
+    ], 1);
     expect(r.interina.cantidad).toBe(1);
     expect(r.interina.rentado).toBe(1);
     expect(r.interina.adHonorem).toBe(0);
-    expect(r.regular.cantidad).toBe(0);
-    expect(r.contratado.cantidad).toBe(0);
-    expect(r.totalDesignaciones).toBe(1);
   });
 
-  it('T04: una designación INTERINO AD HONOREM → Interino=1, Rentado=0, AdHonorem=1', () => {
-    const r = calcularDesgloseDesignacion([vinc('INTERINO AD HONOREM')]);
+  it('T06: un docente con múltiples vinculaciones IAH → contabilizar una vez (Interino=1, IAH=1)', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'INTERINO AD HONOREM'),
+      vinc('d1', 'INTERINO AD HONOREM'),
+    ], 1);
     expect(r.interina.cantidad).toBe(1);
-    expect(r.interina.rentado).toBe(0);
     expect(r.interina.adHonorem).toBe(1);
-    expect(r.regular.cantidad).toBe(0);
-    expect(r.contratado.cantidad).toBe(0);
-    expect(r.totalDesignaciones).toBe(1);
+    expect(r.interina.rentado).toBe(0);
   });
 
-  it('T05: una designación CONTRATADO → Contratado=1', () => {
-    const r = calcularDesgloseDesignacion([vinc('CONTRATADO')]);
-    expect(r.contratado.cantidad).toBe(1);
-    expect(r.regular.cantidad).toBe(0);
-    expect(r.interina.cantidad).toBe(0);
-    expect(r.totalDesignaciones).toBe(1);
-  });
-
-  // ── T06-T07: múltiples vinculaciones del mismo tipo ───────────────────────
-
-  it('T06: un docente con dos vinculaciones REGULAR AD HONOREM distintas → Regular=2, AdHonorem=2', () => {
+  it('T07: un docente con IR e IAH → IR=1, IAH=1, Interino=1 (unión, no suma)', () => {
     const r = calcularDesgloseDesignacion([
-      vinc('REGULAR AD HONOREM'),  // materia A
-      vinc('REGULAR AD HONOREM'),  // materia B
-    ]);
-    expect(r.regular.cantidad).toBe(2);
-    expect(r.regular.adHonorem).toBe(2);
-    expect(r.regular.rentado).toBe(0);
-    expect(r.totalDesignaciones).toBe(2);
-  });
-
-  it('T07: un docente con tres vinculaciones REGULAR RENTADO distintas → Regular=3, Rentado=3', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR RENTADO'),
-    ]);
-    expect(r.regular.cantidad).toBe(3);
-    expect(r.regular.rentado).toBe(3);
-    expect(r.regular.adHonorem).toBe(0);
-    expect(r.totalDesignaciones).toBe(3);
-  });
-
-  // ── T08-T10: combinaciones dentro y entre categorías ─────────────────────
-
-  it('T08: un docente con Regular Rentado y Regular Ad Honorem → Regular=2 (suma, no unión)', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR AD HONOREM'),
-    ]);
-    expect(r.regular.cantidad).toBe(2);
-    expect(r.regular.rentado).toBe(1);
-    expect(r.regular.adHonorem).toBe(1);
-    expect(r.totalDesignaciones).toBe(2);
-  });
-
-  it('T09: un docente con Interino Rentado e Interino Ad Honorem → Interino=2 (suma, no unión)', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('INTERINO RENTADO'),
-      vinc('INTERINO AD HONOREM'),
-    ]);
-    expect(r.interina.cantidad).toBe(2);
+      vinc('d1', 'INTERINO RENTADO'),
+      vinc('d1', 'INTERINO AD HONOREM'),
+    ], 1);
     expect(r.interina.rentado).toBe(1);
     expect(r.interina.adHonorem).toBe(1);
-    expect(r.totalDesignaciones).toBe(2);
+    expect(r.interina.cantidad).toBe(1);   // unión: d1 ∈ IR ∪ IAH = {d1}
   });
 
-  it('T10: un docente con dos vinculaciones CONTRATADO distintas → Contratado=2', () => {
+  it('T08: un docente con múltiples vinculaciones Contratado → contabilizar una vez', () => {
     const r = calcularDesgloseDesignacion([
-      vinc('CONTRATADO'),
-      vinc('CONTRATADO'),
-    ]);
-    expect(r.contratado.cantidad).toBe(2);
+      vinc('d1', 'CONTRATADO'),
+      vinc('d1', 'CONTRATADO'),
+    ], 1);
+    expect(r.contratado.cantidad).toBe(1);
     expect(r.regular.cantidad).toBe(0);
     expect(r.interina.cantidad).toBe(0);
-    expect(r.totalDesignaciones).toBe(2);
   });
 
-  // ── T11: deduplicación técnica por id ────────────────────────────────────
-
-  it('T11: una misma vinculación (id repetido) contabilizada una sola vez', () => {
+  it('T09: un docente con Regular y Contratado → Regular=1, Contratado=1', () => {
     const r = calcularDesgloseDesignacion([
-      vincId('vc-dup', 'REGULAR RENTADO'),
-      vincId('vc-dup', 'REGULAR RENTADO'),  // duplicado técnico
-    ]);
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'CONTRATADO'),
+    ], 1);
     expect(r.regular.cantidad).toBe(1);
-    expect(r.regular.rentado).toBe(1);
-    expect(r.totalDesignaciones).toBe(1);
+    expect(r.contratado.cantidad).toBe(1);
+    expect(r.interina.cantidad).toBe(0);
   });
 
-  // ── T12-T13: múltiples docentes ──────────────────────────────────────────
-
-  it('T12: dos docentes diferentes con el mismo tipo → contabilizar ambas designaciones', () => {
+  it('T10: un docente con Regular e Interino → Regular=1, Interino=1', () => {
     const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),   // docente A
-      vinc('REGULAR RENTADO'),   // docente B
-    ]);
+      vinc('d1', 'REGULAR AD HONOREM'),
+      vinc('d1', 'INTERINO RENTADO'),
+    ], 1);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.interina.cantidad).toBe(1);
+    expect(r.contratado.cantidad).toBe(0);
+  });
+
+  it('T11: un docente con Regular, Interino y Contratado simultáneamente → Regular=1, Interino=1, Contratado=1', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'INTERINO RENTADO'),
+      vinc('d1', 'CONTRATADO'),
+    ], 1);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.interina.cantidad).toBe(1);
+    expect(r.contratado.cantidad).toBe(1);
+  });
+
+  it('T12: dos docentes con igual tipo de designación → contabilizar dos (no uno)', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d2', 'REGULAR RENTADO'),
+    ], 2);
     expect(r.regular.cantidad).toBe(2);
     expect(r.regular.rentado).toBe(2);
-    expect(r.totalDesignaciones).toBe(2);
+    expect(r.totalDocentes).toBe(2);
   });
 
-  it('T13: un docente con Regular, Interino y Contratado → contabilizar todas las designaciones', () => {
+  // ── T13-T16: exclusiones (gestionadas en el servicio; el utility solo procesa lo que recibe) ───
+
+  it('T13: exclusión de docentes inactivos — el servicio filtra; el utility recibe solo activos', () => {
+    // Con input válido (ya filtrado), el resultado es correcto.
+    const r = calcularDesgloseDesignacion([vinc('d1', 'REGULAR RENTADO')], 1);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.totalDocentes).toBe(1);
+  });
+
+  it('T14: exclusión de vinculaciones pendientes — el servicio filtra; el utility recibe solo APROBADAS', () => {
+    const r = calcularDesgloseDesignacion([vinc('d1', 'INTERINO AD HONOREM')], 1);
+    expect(r.interina.cantidad).toBe(1);
+  });
+
+  it('T15: exclusión de vinculaciones rechazadas — el servicio filtra; el utility recibe solo APROBADAS', () => {
+    const r = calcularDesgloseDesignacion([vinc('d1', 'CONTRATADO')], 1);
+    expect(r.contratado.cantidad).toBe(1);
+  });
+
+  it('T16: exclusión de vinculaciones de otra carrera — el servicio filtra por carreraId', () => {
+    const r = calcularDesgloseDesignacion([vinc('d1', 'REGULAR RENTADO')], 1);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.totalDocentes).toBe(1);
+  });
+
+  // ── T17-T20: estados especiales ──────────────────────────────────────────────
+
+  it('T17: docente elegible sin designación reconocida permanece en el denominador', () => {
+    // d2 no tiene designación reconocida → no se cuenta en ninguna categoría,
+    // pero totalDocentes = 2 (incluido por el llamador del servicio).
     const r = calcularDesgloseDesignacion([
-      vinc('REGULAR AD HONOREM'),
-      vinc('INTERINO RENTADO'),
-      vinc('CONTRATADO'),
-    ]);
-    expect(r.regular.cantidad).toBe(1);
-    expect(r.interina.cantidad).toBe(1);
-    expect(r.contratado.cantidad).toBe(1);
-    expect(r.totalDesignaciones).toBe(3);
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d2', 'ESPECIAL'),          // tipo no reconocido
+    ], 2);
+    expect(r.regular.cantidad).toBe(1);    // solo d1
+    expect(r.interina.cantidad).toBe(0);
+    expect(r.contratado.cantidad).toBe(0);
+    expect(r.totalDocentes).toBe(2);       // denominador preservado
+    expect(r.regular.porcentaje).toBe(50); // 1/2 = 50%
   });
 
-  // ── T14-T17: alcance, estado y vigencia (manejados en el servicio) ───────
-
-  it('T14: vinculación de otra carrera ya excluida por el filtro del servicio — utility no recibe filas extras', () => {
-    // La exclusión de otra carrera ocurre en la query Prisma (carreraId filter).
-    // Este test verifica que el utility solo procesa lo que recibe.
-    const r = calcularDesgloseDesignacion([vinc('REGULAR RENTADO')]);
-    expect(r.regular.cantidad).toBe(1);
-    expect(r.totalDesignaciones).toBe(1);
+  it('T18: tipo de designación vacío → no contabilizar, no lanzar excepción', () => {
+    expect(() => calcularDesgloseDesignacion([vincId('vc-1', 'd1', '')], 1)).not.toThrow();
+    const r = calcularDesgloseDesignacion([vincId('vc-1', 'd1', '')], 1);
+    expect(r.regular.cantidad).toBe(0);
+    expect(r.interina.cantidad).toBe(0);
+    expect(r.contratado.cantidad).toBe(0);
+    expect(r.totalDocentes).toBe(1);
   });
 
-  it('T15: vinculación no aprobada excluida por el servicio → utility no recibe', () => {
-    // Verificado en tests de integración del servicio (CP-DES tests).
-    // Este test confirma que con input válido el resultado es correcto.
-    const r = calcularDesgloseDesignacion([vinc('INTERINO AD HONOREM')]);
-    expect(r.interina.cantidad).toBe(1);
+  it('T19: tipo de designación desconocido → no contabilizar, no lanzar excepción', () => {
+    expect(() => calcularDesgloseDesignacion([vinc('d1', 'ESPECIAL INVESTIGACION')], 1)).not.toThrow();
+    const r = calcularDesgloseDesignacion([vinc('d1', 'ESPECIAL INVESTIGACION')], 1);
+    expect(r.regular.cantidad).toBe(0);
+    expect(r.interina.cantidad).toBe(0);
+    expect(r.contratado.cantidad).toBe(0);
   });
 
-  it('T16: vinculación no vigente excluida por el servicio → utility no recibe', () => {
-    const r = calcularDesgloseDesignacion([vinc('CONTRATADO')]);
-    expect(r.contratado.cantidad).toBe(1);
-  });
-
-  it('T17: docente inactivo excluido por el servicio → utility no recibe', () => {
-    const r = calcularDesgloseDesignacion([vinc('REGULAR RENTADO')]);
-    expect(r.regular.cantidad).toBe(1);
-  });
-
-  // ── T18-T21: estados especiales ──────────────────────────────────────────
-
-  it('T18: universo válido sin designaciones → todo cero', () => {
-    const r = calcularDesgloseDesignacion([]);
-    expect(r).toEqual({
+  it('T20: universo vacío (totalDocentes=0) → todo cero, sin NaN', () => {
+    const r = calcularDesgloseDesignacion([], 0);
+    expect(r).toMatchObject({
       regular:    { cantidad: 0, porcentaje: 0, rentado: 0, adHonorem: 0 },
       interina:   { cantidad: 0, porcentaje: 0, rentado: 0, adHonorem: 0 },
       contratado: { cantidad: 0, porcentaje: 0 },
-      totalDesignaciones: 0,
+      totalDocentes: 0,
     });
-  });
-
-  it('T19: designación desconocida → no contabilizar, no lanzar excepción', () => {
-    expect(() => calcularDesgloseDesignacion([vinc('ESPECIAL')])).not.toThrow();
-    const r = calcularDesgloseDesignacion([vinc('ESPECIAL')]);
-    expect(r.regular.cantidad).toBe(0);
-    expect(r.interina.cantidad).toBe(0);
-    expect(r.contratado.cantidad).toBe(0);
-    expect(r.totalDesignaciones).toBe(0);
-  });
-
-  it('T20: designación con nombre nulo o vacío → tratamiento controlado', () => {
-    expect(() => calcularDesgloseDesignacion([vincId('vc-1', '')])).not.toThrow();
-    const r = calcularDesgloseDesignacion([vincId('vc-1', '')]);
-    expect(r.totalDesignaciones).toBe(0);
-  });
-
-  it('T21: datos no disponibles (vacío) → no producir NaN ni Infinity', () => {
-    const r = calcularDesgloseDesignacion([]);
-    expect(Number.isFinite(r.regular.porcentaje)).toBe(true);
-    expect(Number.isFinite(r.interina.porcentaje)).toBe(true);
-    expect(Number.isFinite(r.contratado.porcentaje)).toBe(true);
-    expect(r.regular.porcentaje).toBe(0);
-  });
-
-  // ── T22-T27: invariantes ─────────────────────────────────────────────────
-
-  it('T22: regular.cantidad = rentado + adHonorem', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('REGULAR AD HONOREM'),
-    ]);
-    expect(r.regular.cantidad).toBe(r.regular.rentado + r.regular.adHonorem);
-  });
-
-  it('T23: interina.cantidad = rentado + adHonorem', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('INTERINO RENTADO'),
-      vinc('INTERINO AD HONOREM'),
-    ]);
-    expect(r.interina.cantidad).toBe(r.interina.rentado + r.interina.adHonorem);
-  });
-
-  it('T24: totalDesignaciones = regular + interina + contratado', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('INTERINO AD HONOREM'),
-      vinc('CONTRATADO'),
-      vinc('REGULAR AD HONOREM'),
-    ]);
-    expect(r.totalDesignaciones).toBe(r.regular.cantidad + r.interina.cantidad + r.contratado.cantidad);
-  });
-
-  it('T25: denominador es totalDesignaciones, no totalDocentes', () => {
-    // 2 vinculaciones del mismo tipo (mismo docente hipotético)
-    const r = calcularDesgloseDesignacion([
-      vinc('REGULAR AD HONOREM'),
-      vinc('REGULAR AD HONOREM'),
-    ]);
-    // Denominador = 2 (designaciones), no 1 (docente)
-    expect(r.regular.porcentaje).toBe(100);  // 2/2 = 100%
-    expect(r.totalDesignaciones).toBe(2);
-  });
-
-  it('T26: suma de porcentajes ≈ 100 para universo completamente clasificado', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('INTERINO RENTADO'),
-      vinc('INTERINO AD HONOREM'),
-      vinc('CONTRATADO'),
-      vinc('CONTRATADO'),
-    ]);
-    // 6 designaciones: R=2(33%), I=2(33%), C=2(33%) = 99% (redondeo)
-    const sumaPct = r.regular.porcentaje + r.interina.porcentaje + r.contratado.porcentaje;
-    expect(sumaPct).toBeGreaterThanOrEqual(99);
-    expect(sumaPct).toBeLessThanOrEqual(101);
-  });
-
-  it('T27: ninguna categoría supera el total de designaciones', () => {
-    const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('INTERINO RENTADO'),
-    ]);
-    expect(r.regular.cantidad).toBeLessThanOrEqual(r.totalDesignaciones);
-    expect(r.interina.cantidad).toBeLessThanOrEqual(r.totalDesignaciones);
-    expect(r.contratado.cantidad).toBeLessThanOrEqual(r.totalDesignaciones);
-  });
-
-  // ── T28: caso funcional real INGENIERÍA INDUSTRIAL ────────────────────────
-
-  it('T28: INGENIERÍA INDUSTRIAL — total=6, Regular=4(RR=1,RAH=3), Interino=1(IR=1,IAH=0), Contratado=1', () => {
-    // INDUSTRIAL PROFE: 2×RAH (Matemática I + Gestión Producción I)
-    // PROFE NUEVO: RAH (Análisis Numérico) + RR (Economía General) + C (Matemática I) + IR (Electrotecnia)
-    const vincs: DocenteConDesignacion[] = [
-      vincId('b0065a1b', 'INTERINO RENTADO'),    // PROFE NUEVO — Electrotecnia
-      vincId('1903e200', 'REGULAR RENTADO'),      // PROFE NUEVO — Economía General
-      vincId('a4619c5a', 'REGULAR AD HONOREM'),   // INDUSTRIAL PROFE — Matemática I
-      vincId('9cc69dbb', 'CONTRATADO'),           // PROFE NUEVO — Matemática I
-      vincId('0116a3c4', 'REGULAR AD HONOREM'),   // PROFE NUEVO — Análisis Numérico
-      vincId('aaa93d7a', 'REGULAR AD HONOREM'),   // INDUSTRIAL PROFE — Gestión Producción I
-    ];
-    const r = calcularDesgloseDesignacion(vincs);
-    expect(r.totalDesignaciones).toBe(6);
-    expect(r.regular.cantidad).toBe(4);
-    expect(r.regular.rentado).toBe(1);
-    expect(r.regular.adHonorem).toBe(3);
-    expect(r.interina.cantidad).toBe(1);
-    expect(r.interina.rentado).toBe(1);
-    expect(r.interina.adHonorem).toBe(0);
-    expect(r.contratado.cantidad).toBe(1);
-    // Porcentajes: 4/6=67%, 1/6=17%, 1/6=17%
-    expect(r.regular.porcentaje).toBe(67);
-    expect(r.interina.porcentaje).toBe(17);
-    expect(r.contratado.porcentaje).toBe(17);
-  });
-
-  // ── T29-T32: DTO y regresión ─────────────────────────────────────────────
-
-  it('T29: el resultado contiene todos los campos del DTO', () => {
-    const r = calcularDesgloseDesignacion([vinc('REGULAR RENTADO')]);
-    expect(r).toMatchObject({
-      regular:    { cantidad: expect.any(Number), porcentaje: expect.any(Number), rentado: expect.any(Number), adHonorem: expect.any(Number) },
-      interina:   { cantidad: expect.any(Number), porcentaje: expect.any(Number), rentado: expect.any(Number), adHonorem: expect.any(Number) },
-      contratado: { cantidad: expect.any(Number), porcentaje: expect.any(Number) },
-      totalDesignaciones: expect.any(Number),
-    });
-  });
-
-  it('T30: normalización case/trim — minúsculas y espacios extra se normalizan', () => {
-    const r = calcularDesgloseDesignacion([
-      vincId('vc-1', '  regular rentado  '),
-      vincId('vc-2', 'INTERINO AD HONOREM'),
-    ]);
-    expect(r.regular.rentado).toBe(1);
-    expect(r.interina.adHonorem).toBe(1);
-    expect(r.totalDesignaciones).toBe(2);
-  });
-
-  it('T31: array vacío — totalDesignaciones=0, porcentajes=0 (sin NaN ni división por cero)', () => {
-    const r = calcularDesgloseDesignacion([]);
-    expect(r.totalDesignaciones).toBe(0);
-    expect(r.regular.porcentaje).toBe(0);
-    expect(r.interina.porcentaje).toBe(0);
-    expect(r.contratado.porcentaje).toBe(0);
     expect(Number.isNaN(r.regular.porcentaje)).toBe(false);
+    expect(Number.isFinite(r.regular.porcentaje)).toBe(true);
   });
 
-  it('T32: designaciones conocidas mezcladas con desconocidas — solo conocidas suman a totalDesignaciones', () => {
+  // ── T21-T25: invariantes de porcentaje ────────────────────────────────────────
+
+  it('T21: porcentajes calculados sobre totalDocentes (no sobre totalDesignaciones)', () => {
+    // 1 docente con 3 vinculaciones RR (antes sería 3/3=100% con denominador=vinculaciones,
+    // ahora es 1/3=33% con denominador=totalDocentes=3).
     const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('ESPECIAL INVESTIGACION'),  // desconocida
-      vinc('CONTRATADO'),
-    ]);
-    expect(r.totalDesignaciones).toBe(2);  // solo RR + C
-    expect(r.regular.rentado).toBe(1);
-    expect(r.contratado.cantidad).toBe(1);
-  });
-});
-
-// ── Regresión MOD-AUT-CP-DES-03 — denominador correcto en porcentajes ─────────
-
-describe('calcularDesgloseDesignacion — regresión MOD-AUT-CP-DES-03', () => {
-
-  it('T-R01: 4 regulares / 6 totales → porcentaje=67, NUNCA 200 (que sería n/totalDocentes×100)', () => {
-    // Reproduce el defecto observado: totalDocentes=2, totalDesignaciones=6.
-    // Con el denominador correcto (6): 4/6×100 = 66.6→67.
-    // Con el denominador incorrecto (2): 4/2×100 = 200. ← defecto.
-    const r = calcularDesgloseDesignacion([
-      vincId('b0065a1b', 'INTERINO RENTADO'),
-      vincId('1903e200', 'REGULAR RENTADO'),
-      vincId('a4619c5a', 'REGULAR AD HONOREM'),
-      vincId('9cc69dbb', 'CONTRATADO'),
-      vincId('0116a3c4', 'REGULAR AD HONOREM'),
-      vincId('aaa93d7a', 'REGULAR AD HONOREM'),
-    ]);
-    expect(r.totalDesignaciones).toBe(6);     // denominador correcto
-    expect(r.regular.porcentaje).toBe(67);    // 4/6 → 67, no 200
-    expect(r.regular.porcentaje).toBeLessThanOrEqual(100);
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'REGULAR RENTADO'),
+    ], 3);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.regular.porcentaje).toBe(33);   // 1/3 = 33%, NO 100%
+    expect(r.totalDocentes).toBe(3);
   });
 
-  it('T-R02: ninguna categoría supera 100% en universo válido', () => {
+  it('T22: suma de porcentajes puede superar el 100% cuando existen categorías superpuestas', () => {
+    // 1 docente con RR + IR → Regular=1(100%) + Interino=1(100%) = 200%
     const r = calcularDesgloseDesignacion([
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('INTERINO RENTADO'),
-      vinc('CONTRATADO'),
-    ]);
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'INTERINO RENTADO'),
+    ], 1);
+    const suma = r.regular.porcentaje + r.interina.porcentaje + r.contratado.porcentaje;
+    expect(suma).toBeGreaterThan(100);
+  });
+
+  it('T23: cada porcentaje individual <= 100%', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'REGULAR AD HONOREM'),
+      vinc('d1', 'INTERINO RENTADO'),
+      vinc('d2', 'CONTRATADO'),
+    ], 2);
     expect(r.regular.porcentaje).toBeLessThanOrEqual(100);
     expect(r.interina.porcentaje).toBeLessThanOrEqual(100);
     expect(r.contratado.porcentaje).toBeLessThanOrEqual(100);
   });
 
-  it('T-R03: categoría única → porcentaje=100', () => {
-    const r = calcularDesgloseDesignacion([vinc('REGULAR RENTADO'), vinc('REGULAR RENTADO')]);
+  it('T24: independencia respecto del orden de las vinculaciones', () => {
+    const vincsA = [
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d2', 'INTERINO RENTADO'),
+      vinc('d1', 'CONTRATADO'),
+    ];
+    const vincsB = [
+      vinc('d1', 'CONTRATADO'),
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d2', 'INTERINO RENTADO'),
+    ];
+    const rA = calcularDesgloseDesignacion(vincsA, 2);
+    resetIds();
+    const rB = calcularDesgloseDesignacion(vincsB, 2);
+    expect(rA.regular.cantidad).toBe(rB.regular.cantidad);
+    expect(rA.interina.cantidad).toBe(rB.interina.cantidad);
+    expect(rA.contratado.cantidad).toBe(rB.contratado.cantidad);
+    expect(rA.regular.rentado).toBe(rB.regular.rentado);
+  });
+
+  it('T25: duplicación de vinculaciones (mismo id) no altera el resultado por docente y tipo', () => {
+    // Misma VinculacionCatedra recuperada dos veces → dedup técnica por v.id
+    const r = calcularDesgloseDesignacion([
+      vincId('vc-dup', 'd1', 'REGULAR RENTADO'),
+      vincId('vc-dup', 'd1', 'REGULAR RENTADO'),  // duplicado técnico
+    ], 1);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.regular.rentado).toBe(1);
+    expect(r.totalDocentes).toBe(1);
+  });
+
+  // ── T26: caso funcional local — INGENIERÍA INDUSTRIAL (3 docentes, 10 vinculaciones) ──
+
+  it('T26: caso local — INDUSTRIAL PROFE(2×RAH), PROFE NUEVO(RAH+RR+C+IR), AVELLANEDA PABLO(2×C+2×RAH)', () => {
+    // 3 docentes, 10 vinculaciones
+    const vincs: DocenteConDesignacion[] = [
+      // INDUSTRIAL PROFE: 2 vinculaciones, todas RAH
+      vincId('vc-01', 'd-industrial',  'REGULAR AD HONOREM'),
+      vincId('vc-02', 'd-industrial',  'REGULAR AD HONOREM'),
+      // PROFE NUEVO: 4 vinculaciones, tipos únicos RAH+RR+C+IR
+      vincId('vc-03', 'd-profe-nuevo', 'REGULAR AD HONOREM'),
+      vincId('vc-04', 'd-profe-nuevo', 'REGULAR RENTADO'),
+      vincId('vc-05', 'd-profe-nuevo', 'CONTRATADO'),
+      vincId('vc-06', 'd-profe-nuevo', 'INTERINO RENTADO'),
+      // AVELLANEDA PABLO: 4 vinculaciones, tipos únicos C+RAH
+      vincId('vc-07', 'd-avellaneda',  'CONTRATADO'),
+      vincId('vc-08', 'd-avellaneda',  'REGULAR AD HONOREM'),
+      vincId('vc-09', 'd-avellaneda',  'CONTRATADO'),
+      vincId('vc-10', 'd-avellaneda',  'REGULAR AD HONOREM'),
+    ];
+    const r = calcularDesgloseDesignacion(vincs, 3);
+
+    // Subcategorías
+    expect(r.regular.rentado).toBe(1);    // solo PROFE NUEVO
+    expect(r.regular.adHonorem).toBe(3);  // INDUSTRIAL + NUEVO + AVELLANEDA
+    expect(r.interina.rentado).toBe(1);   // solo PROFE NUEVO
+    expect(r.interina.adHonorem).toBe(0);
+    expect(r.contratado.cantidad).toBe(2); // NUEVO + AVELLANEDA
+
+    // Categorías principales (unión)
+    expect(r.regular.cantidad).toBe(3);   // {INDUSTRIAL, NUEVO, AVELLANEDA} = 100%
+    expect(r.interina.cantidad).toBe(1);  // {NUEVO} = 33%
+    expect(r.contratado.cantidad).toBe(2); // {NUEVO, AVELLANEDA} = 67%
+
+    // Porcentajes sobre totalDocentes=3
     expect(r.regular.porcentaje).toBe(100);
-    expect(r.interina.porcentaje).toBe(0);
+    expect(r.interina.porcentaje).toBe(33);
+    expect(r.contratado.porcentaje).toBe(67);
+    expect(r.totalDocentes).toBe(3);
+  });
+
+  // ── T27: fixture sintético del escenario de Render (11 docentes, 22 vinculaciones) ──
+
+  it('T27: fixture sintético Render — 11 docentes, 22 vics, Regular=8(73%), Interino=5(45%), C=0', () => {
+    // 8 docentes con RR (d1-d8), 5 con IR (d1,d2,d3,d9,d10), 1 con IAH (d3).
+    // d1,d2,d3 tienen RR e IR → aparecen en Regular e Interino.
+    // d3 tiene IAH además de IR → no aumenta Interino (ya está).
+    // d11 no tiene designación reconocida → solo en denominador.
+    // 15 RR: d1(3)+d2(3)+d3(3)+d4(2)+d5(1)+d6(1)+d7(1)+d8(1) = 15
+    // 6 IR:  d1(2)+d2(1)+d3(1)+d9(1)+d10(1) = 6
+    // 1 IAH: d3(1)
+    const vincs: DocenteConDesignacion[] = [
+      // d1: 3 RR + 2 IR
+      vincId('r01', 'd1', 'REGULAR RENTADO'), vincId('r02', 'd1', 'REGULAR RENTADO'), vincId('r03', 'd1', 'REGULAR RENTADO'),
+      vincId('i01', 'd1', 'INTERINO RENTADO'), vincId('i02', 'd1', 'INTERINO RENTADO'),
+      // d2: 3 RR + 1 IR
+      vincId('r04', 'd2', 'REGULAR RENTADO'), vincId('r05', 'd2', 'REGULAR RENTADO'), vincId('r06', 'd2', 'REGULAR RENTADO'),
+      vincId('i03', 'd2', 'INTERINO RENTADO'),
+      // d3: 3 RR + 1 IR + 1 IAH
+      vincId('r07', 'd3', 'REGULAR RENTADO'), vincId('r08', 'd3', 'REGULAR RENTADO'), vincId('r09', 'd3', 'REGULAR RENTADO'),
+      vincId('i04', 'd3', 'INTERINO RENTADO'),
+      vincId('h01', 'd3', 'INTERINO AD HONOREM'),
+      // d4: 2 RR
+      vincId('r10', 'd4', 'REGULAR RENTADO'), vincId('r11', 'd4', 'REGULAR RENTADO'),
+      // d5-d8: 1 RR each
+      vincId('r12', 'd5', 'REGULAR RENTADO'),
+      vincId('r13', 'd6', 'REGULAR RENTADO'),
+      vincId('r14', 'd7', 'REGULAR RENTADO'),
+      vincId('r15', 'd8', 'REGULAR RENTADO'),
+      // d9, d10: 1 IR each
+      vincId('i05', 'd9',  'INTERINO RENTADO'),
+      vincId('i06', 'd10', 'INTERINO RENTADO'),
+      // d11: sin designación (no aparece en vincs; solo en totalDocentes)
+    ];
+    const r = calcularDesgloseDesignacion(vincs, 11);
+
+    expect(r.regular.rentado).toBe(8);     // d1-d8
+    expect(r.regular.adHonorem).toBe(0);
+    expect(r.regular.cantidad).toBe(8);    // unión RR∪RAH = d1-d8
+    expect(r.interina.rentado).toBe(5);    // d1,d2,d3,d9,d10
+    expect(r.interina.adHonorem).toBe(1);  // d3
+    expect(r.interina.cantidad).toBe(5);   // unión IR∪IAH = {d1,d2,d3,d9,d10} (d3 ya está)
+    expect(r.contratado.cantidad).toBe(0);
+    expect(r.totalDocentes).toBe(11);
+
+    // Math.round(8/11*100) = Math.round(72.72) = 73
+    expect(r.regular.porcentaje).toBe(73);
+    // Math.round(5/11*100) = Math.round(45.45) = 45
+    expect(r.interina.porcentaje).toBe(45);
     expect(r.contratado.porcentaje).toBe(0);
   });
 
-  it('T-R04: suma sin redondear = 1 exacto (tolerancia flotante)', () => {
-    const vincs = [
-      vinc('REGULAR RENTADO'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('REGULAR AD HONOREM'),
-      vinc('INTERINO RENTADO'),
-      vinc('CONTRATADO'),
-    ];
-    const r = calcularDesgloseDesignacion(vincs);
-    const total = r.totalDesignaciones;
-    const sumFraccion =
-      r.regular.cantidad  / total +
-      r.interina.cantidad / total +
-      r.contratado.cantidad / total;
-    expect(sumFraccion).toBeCloseTo(1, 10);
+  // ── T28-T30: conservación de contrato, universo y arquitectura ───────────────
+
+  it('T28: el resultado contiene los campos de conteo de docentes requeridos por IP-07', () => {
+    // IP-07 consume cp.conDesignacionRegular (docenteIds con any REGULAR), que proviene
+    // de regularSet del servicio. Este test verifica que el utility expone regular.cantidad
+    // como docentes únicos con designación regular (mismo semántico).
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d2', 'REGULAR AD HONOREM'),
+      vinc('d3', 'INTERINO RENTADO'),
+    ], 3);
+    expect(typeof r.regular.cantidad).toBe('number');
+    expect(typeof r.interina.cantidad).toBe('number');
+    expect(typeof r.totalDocentes).toBe('number');
+    // regular.cantidad = docentes únicos con any REGULAR = {d1, d2} = 2
+    expect(r.regular.cantidad).toBe(2);
+    expect(r.interina.cantidad).toBe(1);
   });
 
-  it('T-R05: sin designaciones — porcentajes=0, sin NaN ni Infinity', () => {
-    const r = calcularDesgloseDesignacion([]);
-    [r.regular.porcentaje, r.interina.porcentaje, r.contratado.porcentaje].forEach(p => {
-      expect(p).toBe(0);
-      expect(Number.isFinite(p)).toBe(true);
-    });
+  it('T29: el universo funcional CP (activos+APROBADA) lo garantiza el servicio; el utility es agnóstico', () => {
+    // El utility produce resultados correctos con el input que recibe.
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d2', 'INTERINO AD HONOREM'),
+    ], 2);
+    expect(r.regular.cantidad).toBe(1);
+    expect(r.interina.cantidad).toBe(1);
+    expect(r.regular.cantidad + r.interina.cantidad + r.contratado.cantidad).toBe(2);
+  });
+
+  it('T30: el utility no realiza consultas externas (Prisma/N+1) — es una función pura en memoria', () => {
+    // La función no tiene efectos secundarios ni llamadas async.
+    // Su firma es síncrona. Este test verifica que el resultado es inmediato.
+    const start = Date.now();
+    calcularDesgloseDesignacion(
+      Array.from({ length: 1000 }, (_, i) => vinc(`d${i}`, 'REGULAR RENTADO')),
+      1000,
+    );
+    expect(Date.now() - start).toBeLessThan(50);
+  });
+
+  // ── Normalización ─────────────────────────────────────────────────────────────
+
+  it('normalización case/trim — minúsculas y espacios extra se normalizan', () => {
+    const r = calcularDesgloseDesignacion([
+      vincId('vc-1', 'd1', '  regular rentado  '),
+      vincId('vc-2', 'd2', 'INTERINO AD HONOREM'),
+    ], 2);
+    expect(r.regular.rentado).toBe(1);
+    expect(r.interina.adHonorem).toBe(1);
+    expect(r.totalDocentes).toBe(2);
+  });
+
+  it('sin designaciones reconocidas — porcentajes=0, sin NaN ni Infinity', () => {
+    const r = calcularDesgloseDesignacion([], 0);
+    expect(r.regular.porcentaje).toBe(0);
+    expect(r.interina.porcentaje).toBe(0);
+    expect(r.contratado.porcentaje).toBe(0);
+    expect(Number.isNaN(r.regular.porcentaje)).toBe(false);
+    expect(Number.isFinite(r.regular.porcentaje)).toBe(true);
+  });
+
+  it('designaciones conocidas mezcladas con desconocidas — desconocidas no se cuentan', () => {
+    const r = calcularDesgloseDesignacion([
+      vinc('d1', 'REGULAR RENTADO'),
+      vinc('d1', 'ESPECIAL INVESTIGACION'),
+      vinc('d2', 'CONTRATADO'),
+    ], 2);
+    expect(r.regular.cantidad).toBe(1);    // d1
+    expect(r.contratado.cantidad).toBe(1); // d2
+    expect(r.interina.cantidad).toBe(0);
   });
 });

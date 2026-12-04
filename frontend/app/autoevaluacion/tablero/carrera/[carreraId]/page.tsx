@@ -891,7 +891,7 @@ function PanelCondicionesPlantell({ cp }: { cp: CondicionesPlantellResponse }) {
         {/* Bloque B — Designación */}
         <div className="space-y-2">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">
-            Designación{cp.desgloseDesignacion ? ` (${cp.desgloseDesignacion.totalDesignaciones} designaciones)` : ''}
+            Designación ({cp.totalDocentes} docentes)
           </p>
           <FilaCP label="Con designación regular"  valor={cp.desgloseDesignacion?.regular.cantidad  ?? cp.conDesignacionRegular}        pct={cp.desgloseDesignacion ? cp.desgloseDesignacion.regular.porcentaje  : pct(cp.conDesignacionRegular)}        color="bg-emerald-500/60" />
           {cp.desgloseDesignacion && (
@@ -906,7 +906,7 @@ function PanelCondicionesPlantell({ cp }: { cp: CondicionesPlantellResponse }) {
           )}
           {cp.desgloseDesignacion && (
             <p className="text-[9px] text-slate-400 italic mt-1">
-              Se contabilizan las designaciones correspondientes a la carrera evaluada, independientemente de la cantidad de docentes.
+              Se contabilizan docentes únicos por tipo de designación dentro de la carrera evaluada. Un docente puede poseer diferentes tipos de designación, por lo que las categorías no son excluyentes.
             </p>
           )}
         </div>

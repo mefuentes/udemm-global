@@ -2,6 +2,7 @@ export interface CargoParaJerarquia {
   docenteId: string;
   cargoId: string;
   cargo: { nombre: string };
+  designacion: { nombre: string };
 }
 
 export interface JerarquiaPlantelResult {
@@ -37,9 +38,8 @@ function categorizarCargo(nombre: string): 'P' | 'A' | null {
 }
 
 /**
- * Calcula la jerarquía del plantel deduplicando por (docenteId, cargoId).
- * Un docente con el mismo cargo en N materias cuenta como 1 cargo docente.
- * Idéntico al mecanismo de IP-08 (FSD §7).
+ * MOD-AUT-CP-JER-04: deduplica por (docenteId, cargoId, tipoDesignacion).
+ * Un docente con el mismo cargo y distinto tipo de designación cuenta como cargos separados.
  */
 export function calcularJerarquiaPlantel(cargos: CargoParaJerarquia[]): JerarquiaPlantelResult {
   const seen = new Set<string>();
@@ -49,7 +49,7 @@ export function calcularJerarquiaPlantel(cargos: CargoParaJerarquia[]): Jerarqui
   let otros = 0;
 
   for (const c of cargos) {
-    const key = `${c.docenteId}:${c.cargoId}`;
+    const key = `${c.docenteId}:${c.cargoId}:${c.designacion.nombre.toUpperCase().trim()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const nombre = c.cargo.nombre;
