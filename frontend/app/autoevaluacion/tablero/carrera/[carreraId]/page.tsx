@@ -834,9 +834,10 @@ function PanelCondicionesPlantell({ cp }: { cp: CondicionesPlantellResponse }) {
 
   const pct = (n: number) => cp.totalDocentes > 0 ? Math.round((n / cp.totalDocentes) * 100) : 0;
 
-  const ratioPA = cp.relacionPA
-    ? cp.relacionPA.auxiliares > 0
-      ? `${(cp.relacionPA.profesores / cp.relacionPA.auxiliares).toFixed(1)} : 1`
+  // MOD-AUT-CP-JER-05-B: usar exclusivamente totales de jerarquía (JER-04). Sin fallback a IP-08.
+  const ratioPA = cp.jerarquia
+    ? cp.jerarquia.totalAuxiliares > 0
+      ? `${(cp.jerarquia.totalProfesores / cp.jerarquia.totalAuxiliares).toFixed(1)} : 1`
       : 'Sin auxiliares'
     : null;
 
