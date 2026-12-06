@@ -212,14 +212,20 @@ export interface DocenteFichaAut {
   nombre: string;
   apellido: string;
   activo: boolean;
-  /** Título de grado; null = no informado (ítem formacionGrado incompleto). */
+  /** Título de grado en JSON [{denominacion,anio,pais,institucion}]; null = no informado. */
   tituloGrado: string | null;
-  /** FK a AreaDisciplinar; null = área no asignada (ítem areaDesempeno incompleto). */
+  /** FK a AreaDisciplinar; null = área no asignada (ítem areaDisciplinar incompleto). */
   areaDisciplinarId: string | null;
-  /** null = ítem personales potencialmente incompleto (R12-DP-01). */
+  /** FK a Subarea; null = subárea no asignada (ítem subarea incompleto). */
+  subareaId: string | null;
+  /** null = ítem fechaNacimiento incompleto (C1). */
   fechaNacimiento: Date | null;
-  /** null o vacío = ítem personales potencialmente incompleto (R12-DP-01). */
+  /** null o vacío = ítem sexo incompleto (C1). */
   sexo: string | null;
+  /** null o vacío = ítem cuit incompleto (C1); exceptuado cuando tipoDocumento=PASAPORTE. */
+  cuit: string | null;
+  /** Tipo de documento; 'PASAPORTE' exime de la obligatoriedad del cuit. */
+  tipoDocumento: string;
 }
 
 /**

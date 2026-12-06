@@ -1296,3 +1296,162 @@ describe('ConsultasAcademicasService — HSEM C.2: R03/R10 usan vigente, no snap
   });
 
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+// R12-02-D — D17-D21: cobertura Prisma para obtenerDocentesParaR12
+// ════════════════════════════════════════════════════════════════════════════
+
+function makeVinR12(overrides: Record<string, any> = {}) {
+  return {
+    docenteId: DOC_ID,
+    docente: {
+      id: DOC_ID,
+      nombre: 'Ana',
+      apellido: 'García',
+      activo: true,
+      tituloGrado: null,
+      areaDisciplinarId: null,
+      subareaId: null,
+      fechaNacimiento: new Date('1985-01-01'),
+      sexo: 'F',
+      cuit: '27123456789',
+      tipoDocumento: 'DNI',
+    },
+    ...overrides,
+  };
+}
+
+describe('ConsultasAcademicasService — D17-D21: obtenerDocentesParaR12', () => {
+
+  it('D17: Select Prisma incluye subareaId, cuit y tipoDocumento', async () => {
+    const findMany = jest.fn().mockResolvedValueOnce([makeVinR12()]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, ADMIN);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          docente: expect.objectContaining({
+            select: expect.objectContaining({
+              subareaId: true,
+              cuit: true,
+              tipoDocumento: true,
+            }),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('D18: Mapeo Prisma preserva subareaId, cuit y tipoDocumento en DocenteFichaAut', async () => {
+    const vinRow = makeVinR12({
+      docente: {
+        id: DOC_ID, nombre: 'Ana', apellido: 'García', activo: true,
+        tituloGrado: null, areaDisciplinarId: 'area-01',
+        subareaId: 'sub-01',
+        fechaNacimiento: new Date('1985-01-01'),
+        sexo: 'F',
+        cuit: '27123456789',
+        tipoDocumento: 'PASAPORTE',
+      },
+    });
+    const findMany = jest.fn().mockResolvedValueOnce([vinRow]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    const result = await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, ADMIN);
+
+    const docente = result.docentes[0];
+    expect(docente.subareaId).toBe('sub-01');
+    expect(docente.cuit).toBe('27123456789');
+    expect(docente.tipoDocumento).toBe('PASAPORTE');
+  });
+
+  it('D18b: subareaId null y cuit null se mapean como null en DocenteFichaAut', async () => {
+    const vinRow = makeVinR12({
+      docente: {
+        id: DOC_ID, nombre: 'Ana', apellido: 'García', activo: true,
+        tituloGrado: null, areaDisciplinarId: 'area-01',
+        subareaId: null,
+        fechaNacimiento: new Date('1985-01-01'),
+        sexo: 'F',
+        cuit: null,
+        tipoDocumento: 'DNI',
+      },
+    });
+    const findMany = jest.fn().mockResolvedValueOnce([vinRow]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    const result = await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, ADMIN);
+
+    const docente = result.docentes[0];
+    expect(docente.subareaId).toBeNull();
+    expect(docente.cuit).toBeNull();
+  });
+
+  it('D18c: tipoDocumento null en BD → se mapea como "DNI" (valor por defecto)', async () => {
+    const vinRow = makeVinR12({
+      docente: {
+        id: DOC_ID, nombre: 'Ana', apellido: 'García', activo: true,
+        tituloGrado: null, areaDisciplinarId: null, subareaId: null,
+        fechaNacimiento: null, sexo: null, cuit: null,
+        tipoDocumento: null,
+      },
+    });
+    const findMany = jest.fn().mockResolvedValueOnce([vinRow]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    const result = await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, ADMIN);
+
+    expect(result.docentes[0].tipoDocumento).toBe('DNI');
+  });
+
+  it('D19: filtro de elegibilidad — solo vinculaciones APROBADA con docente.activo=true', async () => {
+    const findMany = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, ADMIN);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          estado: 'APROBADA',
+          docente: { activo: true },
+        }),
+      }),
+    );
+  });
+
+  it('D20a: ADMIN usa alcance facultad (facultadId) no carreraId', async () => {
+    const findMany = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, ADMIN);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ facultadId: FAC_ID }),
+      }),
+    );
+  });
+
+  it('D20b: DIRECTOR_CARRERA usa alcance carrera (carreraId) no facultadId', async () => {
+    const findMany = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    const result = await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, DIRECTOR);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ carreraId: CAR_ID }),
+      }),
+    );
+    expect(result.alcanceFacultad).toBe(false);
+  });
+
+  it('D21: consulta usa distinct docenteId — no duplica docentes con múltiples vinculaciones', async () => {
+    const findMany = jest.fn().mockResolvedValueOnce([makeVinR12()]).mockResolvedValueOnce([]);
+    const prisma = makePrisma({ vinculacionCatedra: { findMany } });
+    await svc(prisma, makeScope()).obtenerDocentesParaR12(CAR_ID, USR, ADMIN);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        distinct: ['docenteId'],
+      }),
+    );
+  });
+
+});

@@ -39,6 +39,7 @@ import type {
   TotalesListadoDocentes,
 } from './types';
 import type { HistorialAnalisis, ItemHistorial, MetadataEjecucion } from '../../../analisis/analisis.types';
+import { ITEM_FICHA_LABEL } from '../../../r12-labels';
 
 // ── Helpers visuales ─────────────────────────────────────────────────────────
 
@@ -563,12 +564,6 @@ function TarjetaR10({ r10 }: { r10: ResultadoR10 }) {
 }
 
 // ── R-12: Campos obligatorios faltantes en ficha docente ──────────────────────
-
-const ITEM_FICHA_LABEL: Record<string, string> = {
-  personales: 'Datos personales',
-  formacionGrado: 'Título de grado',
-  areaDesempeno: 'Área disciplinar',
-};
 
 function FilaAlertaR12({ d }: { d: DocenteAlertaR12 }) {
   return (

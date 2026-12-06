@@ -2,6 +2,7 @@
 // Importado exclusivamente desde componentes cliente.
 
 import type { ReactNode } from 'react';
+import { ITEM_FICHA_LABEL, type ItemFichaR12 } from '../r12-labels';
 
 // ── Interfaz mínima requerida del componente padre ─────────────────────────
 
@@ -1253,14 +1254,6 @@ function DetalleR11({ valor, estadoCalculo }: { valor: unknown; estadoCalculo: s
 }
 
 // ── R-12: Ficha docente incompleta ────────────────────────────────────────
-
-type ItemFichaR12 = 'personales' | 'formacionGrado' | 'areaDesempeno';
-
-const ITEM_FICHA_LABEL: Record<ItemFichaR12, string> = {
-  personales: 'Datos personales',
-  formacionGrado: 'Formación de grado',
-  areaDesempeno: 'Área de desempeño',
-};
 
 interface DocenteAlertaR12 {
   docenteId: string;

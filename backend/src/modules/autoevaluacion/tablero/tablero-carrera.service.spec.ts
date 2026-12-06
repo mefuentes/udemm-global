@@ -189,7 +189,7 @@ function makeR12Mock(
   const incompletos: DocenteAlertaR12[] = Array.from({ length: nIncompletos }, (_, i) => ({
     docenteId: `d-inc-${i + 1}`,
     nombre: `Incompleto ${i + 1}`,
-    faltantes: ['personales' as const],
+    faltantes: ['sexo' as const],
   }));
   const noDeterminablesArr: DocenteNoDeterminableR12[] = Array.from(
     { length: noDeterminables },
@@ -791,7 +791,7 @@ describe('TablroCarreraService', () => {
       expect(res.r12.incompletos[0]).toMatchObject({
         docenteId: 'd-inc-1',
         nombre: 'Incompleto 1',
-        faltantes: ['personales'],
+        faltantes: ['sexo'],
       });
     });
 

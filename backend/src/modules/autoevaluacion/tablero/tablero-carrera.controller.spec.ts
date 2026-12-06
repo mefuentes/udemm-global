@@ -139,7 +139,7 @@ const escenarioA: TablroCarreraResponseDto = {
     facultadId: 'fac-01',
     totalDocentes: 5,
     totalIncompletos: 1,
-    incompletos: [{ docenteId: 'd-1', nombre: 'Doc A', faltantes: ['personales'] }],
+    incompletos: [{ docenteId: 'd-1', nombre: 'Doc A', faltantes: ['sexo'] }],
     totalNoDeterminables: 0,
     noDeterminables: [],
     alcanceFacultad: true,

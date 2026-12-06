@@ -734,8 +734,11 @@ export class ConsultasAcademicasService {
             activo: true,
             tituloGrado: true,
             areaDisciplinarId: true,
+            subareaId: true,
             fechaNacimiento: true,
             sexo: true,
+            cuit: true,
+            tipoDocumento: true,
           },
         },
       },
@@ -749,8 +752,11 @@ export class ConsultasAcademicasService {
       activo: r.docente.activo,
       tituloGrado: r.docente.tituloGrado ?? null,
       areaDisciplinarId: r.docente.areaDisciplinarId ?? null,
+      subareaId: r.docente.subareaId ?? null,
       fechaNacimiento: r.docente.fechaNacimiento ?? null,
       sexo: r.docente.sexo ?? null,
+      cuit: r.docente.cuit ?? null,
+      tipoDocumento: r.docente.tipoDocumento ?? 'DNI',
     }));
 
     const docentesMultiFacultad = alcanceFacultad

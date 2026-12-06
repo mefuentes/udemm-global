@@ -131,8 +131,9 @@ export interface ResultadoR10 {
   estadoCalculo: EstadoCalculo;
 }
 
-/** FSD MOD-AUT §3.1, R-12 — Campos obligatorios faltantes en la ficha docente. */
-export type ItemFichaR12 = 'personales' | 'formacionGrado' | 'areaDesempeno';
+/** FSD MOD-AUT §3.1, R-12 — Campos obligatorios faltantes en la ficha docente. Fuente: r12-labels.ts */
+import type { ItemFichaR12 } from '../../../r12-labels';
+export type { ItemFichaR12 };
 
 export interface DocenteAlertaR12 {
   docenteId: string;

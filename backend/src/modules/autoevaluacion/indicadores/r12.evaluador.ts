@@ -16,7 +16,11 @@ import type {
  * Todos los docentes en el universo de R-12 tienen al menos una APROBADA,
  * por lo que el ítem siempre pasaría y no aporta información útil aquí.
  */
-export type ItemFichaR12 = 'personales' | 'formacionGrado' | 'areaDesempeno';
+export type ItemFichaR12 =
+  | 'sexo' | 'fechaNacimiento' | 'cuit'
+  | 'formacionGrado'
+  | 'tituloGradoDenominacion' | 'tituloGradoAnio' | 'tituloGradoPais' | 'tituloGradoInstitucion'
+  | 'areaDisciplinar' | 'subarea';
 
 export interface DocenteAlertaR12 {
   docenteId: string;
@@ -64,9 +68,9 @@ const DP1_PERSONALES: DatoFaltante = {
   campo: 'personales',
   entidad: 'Docente',
   descripcion:
-    'R12-DP-01: El ítem "datos personales" se evalúa sobre fechaNacimiento y sexo. ' +
-    'La especificación exacta de los campos obligatorios (FSD §3.1 Tabla 2) no está ' +
-    'confirmada institucionalmente. El resultado puede subestimar docentes con ficha incompleta.',
+    'R12-DP-01: Datos personales evaluados: sexo, fechaNacimiento y cuit (exceptuado cuando ' +
+    'tipoDocumento=PASAPORTE). Otros campos opcionales de la ficha (domicilio, localidad, provincia) ' +
+    'no son evaluados por R-12; el resultado puede no detectar fichas con esos campos ausentes.',
 };
 
 /**
@@ -93,6 +97,42 @@ const DP_CARGO_VIGENTE: DatoFaltante = {
     'La vigencia del cargo se aproxima por estado APROBADA de la vinculación; puede incluir ' +
     'cargos finalizados o excluir asignaciones pendientes de aprobación.',
 };
+
+// ── Función auxiliar C2 ───────────────────────────────────────────────────────
+
+function evaluarC2Faltantes(tituloGradoRaw: string | null): ItemFichaR12[] {
+  if (!tituloGradoRaw?.trim()) return ['formacionGrado'];
+  let arr: unknown;
+  try { arr = JSON.parse(tituloGradoRaw); } catch { return ['formacionGrado']; }
+  if (!Array.isArray(arr) || arr.length === 0) return ['formacionGrado'];
+  const tieneCompleto = (arr as unknown[]).some((t) => {
+    if (typeof t !== 'object' || t === null) return false;
+    const item = t as Record<string, unknown>;
+    return (
+      typeof item['denominacion'] === 'string' && item['denominacion'].trim() !== '' &&
+      typeof item['anio'] === 'string' && item['anio'].trim() !== '' &&
+      typeof item['pais'] === 'string' && item['pais'].trim() !== '' &&
+      typeof item['institucion'] === 'string' && item['institucion'].trim() !== ''
+    );
+  });
+  if (tieneCompleto) return [];
+  // Selecciona el título con menor cantidad de subcampos faltantes (empate → índice menor).
+  // No combina campos de títulos distintos. Ignora elementos no-objeto.
+  let mejorSubcampos: ItemFichaR12[] | null = null;
+  for (const t of arr as unknown[]) {
+    if (typeof t !== 'object' || t === null) continue;
+    const item = t as Record<string, unknown>;
+    const subcampos: ItemFichaR12[] = [];
+    if (!(typeof item['denominacion'] === 'string' && item['denominacion'].trim() !== '')) subcampos.push('tituloGradoDenominacion');
+    if (!(typeof item['anio'] === 'string' && item['anio'].trim() !== '')) subcampos.push('tituloGradoAnio');
+    if (!(typeof item['pais'] === 'string' && item['pais'].trim() !== '')) subcampos.push('tituloGradoPais');
+    if (!(typeof item['institucion'] === 'string' && item['institucion'].trim() !== '')) subcampos.push('tituloGradoInstitucion');
+    if (mejorSubcampos === null || subcampos.length < mejorSubcampos.length) {
+      mejorSubcampos = subcampos;
+    }
+  }
+  return mejorSubcampos ?? ['formacionGrado'];
+}
 
 // ── Evaluador ─────────────────────────────────────────────────────────────────
 
@@ -167,20 +207,18 @@ export class R12EvaluadorService implements IndicadorEvaluador<ResultadoR12> {
 
       const faltantes: ItemFichaR12[] = [];
 
-      // personales: fechaNacimiento y sexo presentes (R12-DP-01)
-      if (!d.fechaNacimiento || !d.sexo || d.sexo.trim() === '') {
-        faltantes.push('personales');
-      }
+      // C1: datos personales individuales (R12-DP-01)
+      if (!d.sexo?.trim()) faltantes.push('sexo');
+      if (!d.fechaNacimiento) faltantes.push('fechaNacimiento');
+      const esPassport = d.tipoDocumento.toUpperCase() === 'PASAPORTE';
+      if (!esPassport && !d.cuit?.trim()) faltantes.push('cuit');
 
-      // formacionGrado: tituloGrado presente y no vacío
-      if (!d.tituloGrado || d.tituloGrado.trim() === '') {
-        faltantes.push('formacionGrado');
-      }
+      // C2: formación de grado con detalle de subcampos
+      faltantes.push(...evaluarC2Faltantes(d.tituloGrado));
 
-      // areaDesempeno: areaDisciplinarId asignado
-      if (!d.areaDisciplinarId) {
-        faltantes.push('areaDesempeno');
-      }
+      // C3: área y subárea disciplinar individuales
+      if (!d.areaDisciplinarId) faltantes.push('areaDisciplinar');
+      if (!d.subareaId) faltantes.push('subarea');
 
       if (faltantes.length > 0) {
         incompletos.push({ docenteId: d.docenteId, nombre, faltantes });

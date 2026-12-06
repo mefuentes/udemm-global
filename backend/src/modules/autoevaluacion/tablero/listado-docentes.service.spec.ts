@@ -150,7 +150,7 @@ function makeR10Mock(enAlerta: { docenteId: string; nombre: string; incierto?: b
 
 function makeR12Mock(incompletos: { docenteId: string; nombre: string }[] = []) {
   const incs: DocenteAlertaR12[] = incompletos.map(d => ({
-    docenteId: d.docenteId, nombre: d.nombre, faltantes: ['personales' as const],
+    docenteId: d.docenteId, nombre: d.nombre, faltantes: ['sexo' as const],
   }));
   return {
     evaluar: jest.fn().mockResolvedValue({
