@@ -9,7 +9,6 @@ import type {
   AuditoriaDedicacionResponse,
   ComponentesAuditoria,
   CondicionesPlantellResponse,
-  DedicacionConeauItem,
   DedicacionTipoItem,
   DistribucionSemaforosCarrera,
   EstadoSemaforoPlantel,
@@ -114,6 +113,28 @@ function SemaforoPlantelBadge({ semaforo, cargando = false }: {
       {cfg.label}
     </span>
   );
+}
+
+// ── Semáforo general desde DS (DS-03.2) ──────────────────────────────────────
+// S_carrera = min(IP-10.puntaje, round(verde/total×100)).
+// porcentajeFichasEnOrden y tarjeta EN ORDEN de DS comparten exactamente este valor.
+// NO_DETERMINABLE cuando DS no disponible, plantel vacío, o IP-10 ausente/no aplica.
+
+function calcularSemaforoDesdeDist(
+  dist: DistribucionSemaforosCarrera | undefined | null,
+  ip10: ResultadoIP10 | undefined | null,
+): SemaforoPlantel {
+  if (!dist || dist.total === 0) {
+    return { estado: 'NO_DETERMINABLE', valorMinimo: null, porcentajeFichasEnOrden: null };
+  }
+  if (!ip10 || ip10.estadoCalculo === 'NO_APLICA' || ip10.estadoCalculo === 'NO_DETERMINABLE') {
+    return { estado: 'NO_DETERMINABLE', valorMinimo: null, porcentajeFichasEnOrden: null };
+  }
+  const pct = Math.round((dist.verde / dist.total) * 100);
+  const val = Math.min(ip10.puntaje, pct);
+  const estado: EstadoSemaforoPlantel =
+    val >= 90 ? 'EN_ORDEN' : val >= 60 ? 'A_REVISAR' : 'REQUIERE_ACCION';
+  return { estado, valorMinimo: val, porcentajeFichasEnOrden: pct };
 }
 
 function EtiquetaIndicador({ codigo, titulo }: { codigo: string; titulo: string }) {
@@ -861,26 +882,6 @@ function PanelCondicionesPlantell({ cp }: { cp: CondicionesPlantellResponse }) {
             <DesglosePosgrado desglose={cp.desglosePosgrado} />
           )}
           <FilaCP label="Con investigación" valor={cp.conInvestigacion} pct={pct(cp.conInvestigacion)} />
-
-          {/* Dedicación CONEAU */}
-          {cp.dedicacionConeau && cp.dedicacionConeau.length > 0 && (
-            <div className="pt-2 border-t border-slate-100">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">Dedicación</p>
-              <div className="space-y-1.5">
-                {cp.dedicacionConeau.map((item: DedicacionConeauItem) => (
-                  <div key={item.categoria} className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-600 flex-1 truncate">
-                      {item.categoria === 'NO_DETERMINADA' ? 'No determinada' : item.categoria.charAt(0) + item.categoria.slice(1).toLowerCase()}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-700 tabular-nums whitespace-nowrap">{item.docentes}</span>
-                    <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full bg-indigo-400" style={{ width: `${pct(item.docentes)}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
         </div>
 
@@ -1657,6 +1658,14 @@ function TablroCarreraInner() {
   const r12  = dato?.r12;
   const ar   = dato?.accionRequerida;
 
+  // DS-03.2: semáforo derivado de distribucionSemaforos (DS verde / total) + IP-10.
+  // Reemplaza dato.semaforoPlantel (backend usa filas con criterio distinto).
+  const semaforoParaHeader = calcularSemaforoDesdeDist(
+    listado?.distribucionSemaforos,
+    dato?.ip10,
+  );
+  const cargandoSemaforo = cargando || cargandoListado;
+
   return (
     <div className="max-w-4xl mx-auto">
 
@@ -1678,8 +1687,8 @@ function TablroCarreraInner() {
           <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2 flex-wrap">
             {carreraLabel || 'Carrera'}
             <SemaforoPlantelBadge
-              semaforo={dato?.semaforoPlantel ?? { estado: 'NO_DETERMINABLE', valorMinimo: null, porcentajeFichasEnOrden: null }}
-              cargando={cargando}
+              semaforo={semaforoParaHeader}
+              cargando={cargandoSemaforo}
             />
           </h1>
           {dato && (
@@ -1787,17 +1796,21 @@ function TablroCarreraInner() {
           {/* INDICADORES DEL PLANTEL DOCENTE — IP-09 + IP-10 */}
           <SeccionIndicadoresPlantel ip09={ip09} ip10={ip10} />
 
+          {/* DS — Distribución de semáforos del plantel (B-04) */}
+          {cargandoListado && !listado?.distribucionSemaforos ? (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex items-center gap-3 text-sm text-slate-500">
+              <IcSpinner sm /> Calculando distribución de semáforos…
+            </div>
+          ) : listado?.distribucionSemaforos ? (
+            <PanelDistribucionSemaforos dist={listado.distribucionSemaforos} />
+          ) : null}
+
           {/* AR — Acción requerida */}
           {ar && <PanelAccionRequerida ar={ar} carreraId={carreraId} />}
 
           {/* CP — Condiciones del plantel CONEAU (B-03) */}
           {dato.condicionesPlantell && (
             <PanelCondicionesPlantell cp={dato.condicionesPlantell} />
-          )}
-
-          {/* DS — Distribución de semáforos del plantel (B-04) */}
-          {listado?.distribucionSemaforos && (
-            <PanelDistribucionSemaforos dist={listado.distribucionSemaforos} />
           )}
 
           {/* LD — Listado detallado de docentes */}
