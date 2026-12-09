@@ -58,7 +58,7 @@ function makeDocRow(overrides: Partial<{
     tipoDocumento = 'DNI',
     tituloGrado  = '[{"denominacion":"Ing.","anio":"2005","pais":"Argentina","institucion":"UBA"}]',
     areaDisciplinarId = 'area-1',
-    subareaId    = null,
+    subareaId    = 'sub-1',
     materiaId    = 'm-001',
     materiaNombre = 'Matemática',
     cargaHorariaSemanal = 6,
@@ -1392,5 +1392,690 @@ describe('LD-66 — conservación de docencia, investigación y vinculación al 
     expect(f.horasVinculacion).toBe(6);
     expect(f.horasGestion).toBe(13);  // 5+8 (solo 5.2, sin 5.1)
     expect(f.dedicacion).toBe(10 + 13 + 8 + 6);
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// B — DS-02-B: completitud de docentes usa calcularCompletitudFicha
+//
+// Cubre el cierre de DEUDA-MOD-AUT-COMPL-01:
+//   - C_i proviene de calcularCompletitudFicha (no de ip09.evaluarC1/C2/C3)
+//   - C3 requiere AMBOS areaDisciplinarId y subareaId
+//   - pisoDepto no penaliza C1
+//   - K_i (consistencia) sin cambios
+//   - R-04 excepción C4 se aplica en sinActSet
+//   - distribucionSemaforos refleja los valores corregidos
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── B01: subareaId=null con areaDisciplinarId set → completitud=75 (no 100) ──
+
+describe('B01 — subareaId=null con areaDisciplinarId informado → docentes[].completitud=75', () => {
+  it('C3 requiere ambos campos; areaDisciplinarId sin subareaId da completitud=75', async () => {
+    const rows = [makeDocRow({ areaDisciplinarId: 'area-1', subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+    expect(res.docentes[0].fichaScore).toBe(3);
+  });
+});
+
+// ── B02: subareaId y areaDisciplinarId ambos presentes → completitud=100 ─────
+
+describe('B02 — areaDisciplinarId y subareaId ambos informados → docentes[].completitud=100', () => {
+  it('C3=true cuando ambos campos están presentes', async () => {
+    const rows = [makeDocRow({ areaDisciplinarId: 'area-1', subareaId: 'sub-1' })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].fichaScore).toBe(4);
+  });
+});
+
+// ── B03: pisoDepto=null no penaliza C1 → completitud=100 ─────────────────────
+
+describe('B03 — pisoDepto=null con residencia Argentina → docentes[].completitud=100', () => {
+  it('calcularCompletitudFicha no evalúa pisoDepto; C1=true con sexo+fechaNacimiento+cuit informados', async () => {
+    const rows = [makeDocRow({ pisoDepto: null, residencia: 'Argentina' })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+// ── B04: PASAPORTE sin cuit → C1=true → completitud=100 ──────────────────────
+
+describe('B04 — tipoDocumento=PASAPORTE con cuit=null → C1=true → completitud=100', () => {
+  it('extranjero con pasaporte está exento de CUIT; completitud plena', async () => {
+    const rows = [makeDocRow({ tipoDocumento: 'PASAPORTE', cuit: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+  });
+});
+
+// ── B05: sexo=null → completitud=75 ──────────────────────────────────────────
+
+describe('B05 — sexo=null → docentes[].completitud=75 (C1=false)', () => {
+  it('C1 faltante por sexo nulo reduce completitud a 75', async () => {
+    const rows = [makeDocRow({ sexo: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+  });
+});
+
+// ── B06: tituloGrado=null → completitud=75 ───────────────────────────────────
+
+describe('B06 — tituloGrado=null → docentes[].completitud=75 (C2=false)', () => {
+  it('C2 faltante por título nulo reduce completitud a 75', async () => {
+    const rows = [makeDocRow({ tituloGrado: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+  });
+});
+
+// ── B07: areaDisciplinarId=null, subareaId=null → completitud=75 ──────────────
+
+describe('B07 — areaDisciplinarId=null, subareaId=null → completitud=75 (C3=false)', () => {
+  it('C3 faltante cuando ambos campos son nulos', async () => {
+    const rows = [makeDocRow({ areaDisciplinarId: null, subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+  });
+});
+
+// ── B08: areaDisciplinarId=null, subareaId='sub-1' → completitud=75 ──────────
+
+describe('B08 — areaDisciplinarId=null con subareaId informado → completitud=75 (C3=false)', () => {
+  it('C3 requiere ambos; solo subareaId no alcanza', async () => {
+    const rows = [makeDocRow({ areaDisciplinarId: null, subareaId: 'sub-1' })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+  });
+});
+
+// ── B09: sexo=null + tituloGrado=null → completitud=50 ───────────────────────
+
+describe('B09 — sexo=null y tituloGrado=null → completitud=50 (C1+C2=false)', () => {
+  it('dos criterios faltantes dan completitud=50', async () => {
+    const rows = [makeDocRow({ sexo: null, tituloGrado: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(50);
+  });
+});
+
+// ── B10: sexo=null + areaDisciplinarId=null → completitud=50 ─────────────────
+
+describe('B10 — sexo=null y areaDisciplinarId=null → completitud=50 (C1+C3=false)', () => {
+  it('dos criterios faltantes (C1+C3) dan completitud=50', async () => {
+    const rows = [makeDocRow({ sexo: null, areaDisciplinarId: null, subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(50);
+  });
+});
+
+// ── B11: C=100, K=100 → score=100 → VERDE ────────────────────────────────────
+
+describe('B11 — C_i=100, K_i=100 (sin alertas) → S_i=100 → VERDE', () => {
+  it('ficha completa y sin alertas → score=100 → VERDE', async () => {
+    const rows = [makeDocRow()];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+// ── B12: C=100, K=90 (R-07) → score=90 → VERDE ───────────────────────────────
+
+describe('B12 — C_i=100, K_i=90 (R-07) → S_i=90 → VERDE', () => {
+  it('R-07 deprime consistencia a 90; con completitud=100 el score sigue en VERDE', async () => {
+    const rows = [makeDocRow()];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+// ── B13: C=100, K=75 (R-03) → score=75 → AMARILLO ───────────────────────────
+
+describe('B13 — C_i=100, K_i=75 (R-03) → S_i=75 → AMARILLO', () => {
+  it('R-03 deprime consistencia a 75; score=min(100,75)=75 → AMARILLO', async () => {
+    const rows = [makeDocRow()];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B14: C=75 (subareaId=null), K=100 → score=75 → AMARILLO ─────────────────
+
+describe('B14 — C_i=75 (subareaId=null), K_i=100 → S_i=75 → AMARILLO', () => {
+  it('la completitud (no la consistencia) es el factor limitante cuando subareaId es nulo', async () => {
+    const rows = [makeDocRow({ subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B15: C=75 (subareaId=null), K=90 (R-07) → score=75 → AMARILLO ───────────
+
+describe('B15 — C_i=75 (subareaId=null), K_i=90 (R-07) → S_i=75 → AMARILLO', () => {
+  it('min(75, 90)=75 → AMARILLO cuando completitud limita por encima de consistencia', async () => {
+    const rows = [makeDocRow({ subareaId: null })];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B16: C=100, K=50 (R-03+R-04) → score=50 → ROJO ─────────────────────────
+
+describe('B16 — C_i=100, K_i=50 (R-03 + R-04) → S_i=50 → ROJO', () => {
+  it('dos alertas ALTA deprimen consistencia a 50; score=min(100,50)=50 → ROJO', async () => {
+    const rows = [makeDocRow()];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+      r04: makeR04Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('ROJO');
+  });
+});
+
+// ── B17: C=50 (C1+C2=false), K=100 → score=50 → ROJO ────────────────────────
+
+describe('B17 — C_i=50 (dos criterios faltantes), K_i=100 → S_i=50 → ROJO', () => {
+  it('la completitud baja es el factor limitante; score=min(50,100)=50 → ROJO', async () => {
+    const rows = [makeDocRow({ sexo: null, tituloGrado: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('ROJO');
+  });
+});
+
+// ── B18: C=50, K=75 (R-03) → score=50 → ROJO ────────────────────────────────
+
+describe('B18 — C_i=50, K_i=75 (R-03) → S_i=50 → ROJO', () => {
+  it('min(50,75)=50 → ROJO cuando completitud es el factor limitante', async () => {
+    const rows = [makeDocRow({ sexo: null, tituloGrado: null })];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('ROJO');
+  });
+});
+
+// ── B19: C=25 (C1+C2+C3=false), K=100 → score=25 → ROJO ─────────────────────
+
+describe('B19 — C_i=25 (tres criterios faltantes), K_i=100 → S_i=25 → ROJO', () => {
+  it('solo C4=true → completitud=25; score=25 → ROJO', async () => {
+    const rows = [makeDocRow({ sexo: null, tituloGrado: null, areaDisciplinarId: null, subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(25);
+    expect(res.docentes[0].semaforo).toBe('ROJO');
+  });
+});
+
+// ── B20: C=100, K=65 (R-03+R-07) → score=65 → AMARILLO ─────────────────────
+
+describe('B20 — C_i=100, K_i=65 (R-03+R-07) → S_i=65 → AMARILLO', () => {
+  it('consistencia=max(0,100-25-10)=65; score=min(100,65)=65 → AMARILLO', async () => {
+    const rows = [makeDocRow()];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+      r07: makeR07Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B21: C=75 (subareaId=null), K=75 (R-03) → score=75 → AMARILLO ───────────
+
+describe('B21 — C_i=75, K_i=75 (empate) → S_i=75 → AMARILLO', () => {
+  it('min(75,75)=75 → AMARILLO', async () => {
+    const rows = [makeDocRow({ subareaId: null })];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B22: subareaId=null corrige semáforo VERDE→AMARILLO cuando K_i=90 ─────────
+
+describe('B22 — subareaId=null corrige semáforo VERDE→AMARILLO cuando K_i=90', () => {
+  it('con ip09 (lógica anterior) daría VERDE; con calcularCompletitudFicha da AMARILLO', async () => {
+    const rows = [makeDocRow({ subareaId: null })];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B23: R-04 con C4 exceptuado → badge visible pero K_i no penalizado ────────
+
+describe('B23 — R-04 con docenteExceptuadoPorC4 → altaSinActividad=true (badge) pero K_i=100 (no penalizado)', () => {
+  it('el exceptuado C4 muestra el badge informativo pero no penaliza consistencia → VERDE', async () => {
+    const r04 = {
+      evaluar: jest.fn().mockResolvedValue({
+        estadoCalculo: EstadoCalculo.CALCULADO,
+        valor: {
+          planEstudioId: 'plan-1', carreraId: CAR_ID, fechaCalculo: new Date(),
+          totalDocentesPlantel: 1,
+          cargosEnAlerta: [{ docenteId: 'd-001', nombre: 'García Juan', cargoDocenteId: 'cargo-0',
+            cargoNombre: 'Titular', designacion: null, fechaInicio: new Date('2023-01-01'), fechaFin: null, verificado: true }],
+          totalCargosEnAlerta: 1,
+          docentesExceptuadosPorC4: ['d-001'],
+        },
+      }),
+    };
+    const svc = makeSvc({ rows: [makeDocRow()], r04: r04 as any });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    // sinActAlertSet incluye al exceptuado → badge visible. sinActPenalSet lo excluye → K_i=100.
+    expect(res.docentes[0].alertas.altaSinActividad).toBe(true);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+// ── B24: R-04 sin exceptuar → K_i penalizado normalmente ─────────────────────
+
+describe('B24 — R-04 sin C4 exceptuado → altaSinActividad=true → K_i=75', () => {
+  it('cargo en alerta sin excepción C4 penaliza consistencia en 25 puntos', async () => {
+    const rows = [makeDocRow()];
+    const svc = makeSvc({
+      rows,
+      r04: makeR04Mock([{ docenteId: 'd-001', nombre: 'García Juan' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].alertas.altaSinActividad).toBe(true);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B25: mix C4 exceptuado + no exceptuado ───────────────────────────────────
+
+describe('B25 — R-04 mix: d-001 exceptuado C4, d-002 no exceptuado → badge para ambos, penalización solo d-002', () => {
+  it('d-001 badge=true K=100 VERDE; d-002 badge=true K=75 AMARILLO', async () => {
+    const r04 = {
+      evaluar: jest.fn().mockResolvedValue({
+        estadoCalculo: EstadoCalculo.CALCULADO,
+        valor: {
+          planEstudioId: 'plan-1', carreraId: CAR_ID, fechaCalculo: new Date(),
+          totalDocentesPlantel: 2,
+          cargosEnAlerta: [
+            { docenteId: 'd-001', nombre: 'García Juan', cargoDocenteId: 'cargo-0', cargoNombre: 'Titular',
+              designacion: null, fechaInicio: new Date('2023-01-01'), fechaFin: null, verificado: true },
+            { docenteId: 'd-002', nombre: 'López Ana', cargoDocenteId: 'cargo-1', cargoNombre: 'Adjunto',
+              designacion: null, fechaInicio: new Date('2023-01-01'), fechaFin: null, verificado: true },
+          ],
+          totalCargosEnAlerta: 2,
+          docentesExceptuadosPorC4: ['d-001'],
+        },
+      }),
+    };
+    const rows = [
+      makeDocRow({ docenteId: 'd-001', apellido: 'García', nombre: 'Juan', materiaId: 'm-1' }),
+      makeDocRow({ docenteId: 'd-002', apellido: 'López', nombre: 'Ana', materiaId: 'm-2' }),
+    ];
+    const svc = makeSvc({ rows, r04: r04 as any });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    const d001 = res.docentes.find(d => d.docenteId === 'd-001')!;
+    const d002 = res.docentes.find(d => d.docenteId === 'd-002')!;
+    // sinActAlertSet incluye a d001 (badge) aunque C4 lo exime de la penalización K_i
+    expect(d001.alertas.altaSinActividad).toBe(true);
+    expect(d001.semaforo).toBe('VERDE');
+    expect(d002.alertas.altaSinActividad).toBe(true);
+    expect(d002.semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B26: DS con 1 docente ficha completa → verde=1 ───────────────────────────
+
+describe('B26 — distribucionSemaforos con 1 docente ficha completa → {verde:1,amarillo:0,rojo:0,total:1}', () => {
+  it('subareaId informado → score=100 → solo verde', async () => {
+    const rows = [makeDocRow({ subareaId: 'sub-1', areaDisciplinarId: 'area-1' })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.distribucionSemaforos).toEqual({ verde: 1, amarillo: 0, rojo: 0, total: 1 });
+  });
+});
+
+// ── B27: DS con subareaId=null → amarillo=1 ──────────────────────────────────
+
+describe('B27 — distribucionSemaforos con subareaId=null → {verde:0,amarillo:1,rojo:0,total:1}', () => {
+  it('subareaId nulo hace completitud=75 → AMARILLO; DS corregido por DS-02-B', async () => {
+    const rows = [makeDocRow({ subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.distribucionSemaforos).toEqual({ verde: 0, amarillo: 1, rojo: 0, total: 1 });
+  });
+});
+
+// ── B28: DS plantel mixto con completitud corregida ──────────────────────────
+
+describe('B28 — distribucionSemaforos plantel mixto con completitud corregida → 1/1/1', () => {
+  it('3 docentes: ficha-completa VERDE, subareaId-null AMARILLO, C1+C2 faltantes ROJO', async () => {
+    const rows = [
+      makeDocRow({ docenteId: 'd-v', apellido: 'Verde', nombre: 'D', materiaId: 'm-v' }),
+      makeDocRow({ docenteId: 'd-a', apellido: 'Amarillo', nombre: 'D', materiaId: 'm-a', subareaId: null }),
+      makeDocRow({ docenteId: 'd-r', apellido: 'Rojo', nombre: 'D', materiaId: 'm-r', sexo: null, tituloGrado: null }),
+    ];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.distribucionSemaforos).toEqual({ verde: 1, amarillo: 1, rojo: 1, total: 3 });
+  });
+});
+
+// ── B29: invariante verde+amarillo+rojo=total (DS corregido) ─────────────────
+
+describe('B29 — invariante: verde+amarillo+rojo=total en distribucionSemaforos', () => {
+  it('la suma de los colores siempre iguala el total del plantel', async () => {
+    const rows = [
+      makeDocRow({ docenteId: 'd-1', apellido: 'A', nombre: 'D', materiaId: 'm-1' }),
+      makeDocRow({ docenteId: 'd-2', apellido: 'B', nombre: 'D', materiaId: 'm-2', subareaId: null }),
+      makeDocRow({ docenteId: 'd-3', apellido: 'C', nombre: 'D', materiaId: 'm-3', sexo: null, areaDisciplinarId: null, subareaId: null }),
+    ];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    const { verde, amarillo, rojo, total } = res.distribucionSemaforos!;
+    expect(verde + amarillo + rojo).toBe(total);
+    expect(total).toBe(3);
+  });
+});
+
+// ── B30-B33: Caso Mecánica (N=3, esperado 2/1/0) ─────────────────────────────
+
+describe('B30 — Mecánica: ACOSTA NORA (C=100, K=100) → VERDE', () => {
+  it('ficha completa y sin alertas → score=100 → VERDE', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-mec-01', apellido: 'Acosta', nombre: 'Nora', materiaId: 'm-mec-1' })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+describe('B31 — Mecánica: GOMEZ FELIPE (C=100, K=75 por R-03) → AMARILLO', () => {
+  it('ficha completa con alerta R-03 → score=min(100,75)=75 → AMARILLO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-mec-02', apellido: 'Gomez', nombre: 'Felipe', materiaId: 'm-mec-2' })];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-mec-02', nombre: 'Gomez Felipe' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].alertas.altaTope).toBe(true);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+describe('B32 — Mecánica: LÓPEZ CARLOS (C=100, K=90 por R-07) → VERDE', () => {
+  it('ficha completa con alerta R-07 → score=min(100,90)=90 → VERDE', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-mec-03', apellido: 'Lopez', nombre: 'Carlos', materiaId: 'm-mec-3' })];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([{ docenteId: 'd-mec-03', nombre: 'Lopez Carlos' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].alertas.mediaSobreasignado).toBe(true);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+describe('B33 — Mecánica: distribucionSemaforos = {verde:2, amarillo:1, rojo:0, total:3}', () => {
+  it('3 docentes Mecánica producen la distribución esperada 2/1/0', async () => {
+    const rows = [
+      makeDocRow({ docenteId: 'd-mec-01', apellido: 'Acosta', nombre: 'Nora', materiaId: 'm-mec-1' }),
+      makeDocRow({ docenteId: 'd-mec-02', apellido: 'Gomez', nombre: 'Felipe', materiaId: 'm-mec-2' }),
+      makeDocRow({ docenteId: 'd-mec-03', apellido: 'Lopez', nombre: 'Carlos', materiaId: 'm-mec-3' }),
+    ];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-mec-02', nombre: 'Gomez Felipe' }]),
+      r07: makeR07Mock([{ docenteId: 'd-mec-03', nombre: 'Lopez Carlos' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.distribucionSemaforos).toEqual({ verde: 2, amarillo: 1, rojo: 0, total: 3 });
+  });
+});
+
+// ── B34-B36: Industrial — 3 docentes EN ORDEN (C=100, K≥90) ──────────────────
+// Matriz de aceptación exacta DS-02-B: d-ind-01=ACOSTA, d-ind-06=LOPEZ(R-07), d-ind-07=MARTINEZ(R-07)
+
+describe('B34 — Industrial: ACOSTA NORA (C=100, K=100, sin alertas) → VERDE', () => {
+  it('ficha completa y sin alertas → score=100 → VERDE', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-01', apellido: 'Acosta', nombre: 'Nora', materiaId: 'm-ind-1' })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+describe('B35 — Industrial: LOPEZ CARLOS (C=100, K=90 R-07) → VERDE', () => {
+  it('ficha completa con alerta R-07 (mediaSobreasignado) → score=min(100,90)=90 → VERDE', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-06', apellido: 'Lopez', nombre: 'Carlos', materiaId: 'm-ind-6' })];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([{ docenteId: 'd-ind-06', nombre: 'Lopez Carlos' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].alertas.mediaSobreasignado).toBe(true);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+describe('B36 — Industrial: MARTINEZ DIEGO (C=100, K=90 R-07) → VERDE', () => {
+  it('ficha completa con alerta R-07 (mediaSobreasignado) → score=min(100,90)=90 → VERDE', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-07', apellido: 'Martinez', nombre: 'Diego', materiaId: 'm-ind-7' })];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([{ docenteId: 'd-ind-07', nombre: 'Martinez Diego' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].alertas.mediaSobreasignado).toBe(true);
+    expect(res.docentes[0].semaforo).toBe('VERDE');
+  });
+});
+
+// ── B37-B41: Industrial — 5 docentes A REVISAR vía C (subareaId=null, K=100) ─
+// d-ind-02=FERNANDEZ, d-ind-03=GARCIA, d-ind-04=GOMEZ SILVIA, d-ind-05=RODRIGUEZ, d-ind-08=ROMERO
+
+describe('B37 — Industrial: FERNANDEZ PABLO (C=75 subareaId=null, K=100) → AMARILLO', () => {
+  it('subareaId nulo → C3=false → completitud=75 → score=75 → AMARILLO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-02', apellido: 'Fernandez', nombre: 'Pablo', materiaId: 'm-ind-2', subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(75);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+describe('B38 — Industrial: GARCIA ANA (C=75 subareaId=null, K=100) → AMARILLO', () => {
+  it('subareaId nulo → AMARILLO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-03', apellido: 'Garcia', nombre: 'Ana', materiaId: 'm-ind-3', subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+describe('B39 — Industrial: GOMEZ SILVIA (C=75 subareaId=null, K=100) → AMARILLO', () => {
+  it('subareaId nulo → AMARILLO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-04', apellido: 'Gomez', nombre: 'Silvia', materiaId: 'm-ind-4', subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+describe('B40 — Industrial: RODRIGUEZ LAURA (C=75 subareaId=null, K=100) → AMARILLO', () => {
+  it('subareaId nulo → AMARILLO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-05', apellido: 'Rodriguez', nombre: 'Laura', materiaId: 'm-ind-5', subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+describe('B41 — Industrial: ROMERO LUCIA (C=75 subareaId=null, K=100) → AMARILLO', () => {
+  it('subareaId nulo → AMARILLO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-08', apellido: 'Romero', nombre: 'Lucia', materiaId: 'm-ind-8', subareaId: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B42: Industrial — docente A REVISAR vía K (ficha completa + R-03) ─────────
+
+describe('B42 — Industrial: GOMEZ FELIPE (C=100, K=75 R-03) → AMARILLO vía K', () => {
+  it('ficha completa pero alerta R-03 (altaTope) → score=min(100,75)=75 → AMARILLO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-09', apellido: 'Gomez', nombre: 'Felipe', materiaId: 'm-ind-9' })];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-ind-09', nombre: 'Gomez Felipe' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(100);
+    expect(res.docentes[0].alertas.altaTope).toBe(true);
+    expect(res.docentes[0].semaforo).toBe('AMARILLO');
+  });
+});
+
+// ── B43-B44: Industrial — 2 docentes REQUIEREN ACCIÓN (C=50) ─────────────────
+
+describe('B43 — Industrial: SANCHEZ MARTA (C=50 C1+C2 faltantes, K=100) → ROJO', () => {
+  it('sexo=null y tituloGrado=null → completitud=50 (C1=false,C2=false,C3=true,C4=true) → ROJO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-10', apellido: 'Sanchez', nombre: 'Marta', materiaId: 'm-ind-10', sexo: null, tituloGrado: null })];
+    const svc = makeSvc({ rows });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(50);
+    expect(res.docentes[0].semaforo).toBe('ROJO');
+  });
+});
+
+describe('B44 — Industrial: TOPE PRUEBA (C=50 C1+C2 faltantes + R-03, K=75) → ROJO', () => {
+  it('sexo=null+tituloGrado=null+R-03 → score=min(50,75)=50 → ROJO', async () => {
+    const rows = [makeDocRow({ docenteId: 'd-ind-11', apellido: 'Tope', nombre: 'Prueba', materiaId: 'm-ind-11', sexo: null, tituloGrado: null })];
+    const svc = makeSvc({
+      rows,
+      r03: makeR03Mock([{ docenteId: 'd-ind-11', nombre: 'Tope Prueba' }]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.docentes[0].completitud).toBe(50);
+    expect(res.docentes[0].semaforo).toBe('ROJO');
+  });
+});
+
+// ── B45: Industrial: distribucionSemaforos = {verde:3, amarillo:6, rojo:2, total:11} ─
+// Fixture exacto de la matriz de aceptación DS-02-B
+// VERDE(3): d-ind-01 ACOSTA, d-ind-06 LOPEZ(R-07), d-ind-07 MARTINEZ(R-07)
+// AMARILLO(6): d-ind-02..05 FERNANDEZ/GARCIA/GOMEZ-S/RODRIGUEZ (subareaId=null),
+//              d-ind-08 ROMERO (subareaId=null), d-ind-09 GOMEZ-FELIPE (R-03)
+// ROJO(2):   d-ind-10 SANCHEZ (C=50), d-ind-11 TOPE (C=50+R-03)
+// IP-09=round(875/11)=80  IP-10=round(1030/11)=94
+
+describe('B45 — Industrial: distribucionSemaforos = {verde:3, amarillo:6, rojo:2, total:11}', () => {
+  it('11 docentes matriz exacta reproducen DS=3/6/2, IP-09=80, IP-10=94 (DS-02-B)', async () => {
+    const rows = [
+      // EN ORDEN — VERDE
+      makeDocRow({ docenteId: 'd-ind-01', apellido: 'Acosta',    nombre: 'Nora',   materiaId: 'm-ind-1' }),
+      makeDocRow({ docenteId: 'd-ind-06', apellido: 'Lopez',     nombre: 'Carlos', materiaId: 'm-ind-6' }),
+      makeDocRow({ docenteId: 'd-ind-07', apellido: 'Martinez',  nombre: 'Diego',  materiaId: 'm-ind-7' }),
+      // A REVISAR vía C (subareaId=null) — AMARILLO
+      makeDocRow({ docenteId: 'd-ind-02', apellido: 'Fernandez', nombre: 'Pablo',  materiaId: 'm-ind-2', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-03', apellido: 'Garcia',    nombre: 'Ana',    materiaId: 'm-ind-3', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-04', apellido: 'Gomez',     nombre: 'Silvia', materiaId: 'm-ind-4', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-05', apellido: 'Rodriguez', nombre: 'Laura',  materiaId: 'm-ind-5', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-08', apellido: 'Romero',    nombre: 'Lucia',  materiaId: 'm-ind-8', subareaId: null }),
+      // A REVISAR vía K (R-03) — AMARILLO
+      makeDocRow({ docenteId: 'd-ind-09', apellido: 'Gomez',     nombre: 'Felipe', materiaId: 'm-ind-9' }),
+      // REQUIEREN ACCIÓN — ROJO
+      makeDocRow({ docenteId: 'd-ind-10', apellido: 'Sanchez', nombre: 'Marta',  materiaId: 'm-ind-10', sexo: null, tituloGrado: null }),
+      makeDocRow({ docenteId: 'd-ind-11', apellido: 'Tope',    nombre: 'Prueba', materiaId: 'm-ind-11', sexo: null, tituloGrado: null }),
+    ];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([
+        { docenteId: 'd-ind-06', nombre: 'Lopez Carlos' },
+        { docenteId: 'd-ind-07', nombre: 'Martinez Diego' },
+      ]),
+      r03: makeR03Mock([
+        { docenteId: 'd-ind-09', nombre: 'Gomez Felipe' },
+        { docenteId: 'd-ind-11', nombre: 'Tope Prueba' },
+      ]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    expect(res.distribucionSemaforos).toEqual({ verde: 3, amarillo: 6, rojo: 2, total: 11 });
+    // IP-09=round(875/11)=80 e IP-10=round(1030/11)=94 se verifican en tablero-carrera.service.spec
+  });
+});
+
+// ── B46: invariante Industrial verde+amarillo+rojo=total ─────────────────────
+
+describe('B46 — Industrial: invariante verde+amarillo+rojo=total y total=docentes.length', () => {
+  it('la suma de colores iguala total=11 y total=docentes.length', async () => {
+    const rows = [
+      makeDocRow({ docenteId: 'd-ind-01', apellido: 'Acosta',    nombre: 'Nora',   materiaId: 'm-ind-1' }),
+      makeDocRow({ docenteId: 'd-ind-06', apellido: 'Lopez',     nombre: 'Carlos', materiaId: 'm-ind-6' }),
+      makeDocRow({ docenteId: 'd-ind-07', apellido: 'Martinez',  nombre: 'Diego',  materiaId: 'm-ind-7' }),
+      makeDocRow({ docenteId: 'd-ind-02', apellido: 'Fernandez', nombre: 'Pablo',  materiaId: 'm-ind-2', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-03', apellido: 'Garcia',    nombre: 'Ana',    materiaId: 'm-ind-3', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-04', apellido: 'Gomez',     nombre: 'Silvia', materiaId: 'm-ind-4', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-05', apellido: 'Rodriguez', nombre: 'Laura',  materiaId: 'm-ind-5', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-08', apellido: 'Romero',    nombre: 'Lucia',  materiaId: 'm-ind-8', subareaId: null }),
+      makeDocRow({ docenteId: 'd-ind-09', apellido: 'Gomez',     nombre: 'Felipe', materiaId: 'm-ind-9' }),
+      makeDocRow({ docenteId: 'd-ind-10', apellido: 'Sanchez', nombre: 'Marta',  materiaId: 'm-ind-10', sexo: null, tituloGrado: null }),
+      makeDocRow({ docenteId: 'd-ind-11', apellido: 'Tope',    nombre: 'Prueba', materiaId: 'm-ind-11', sexo: null, tituloGrado: null }),
+    ];
+    const svc = makeSvc({
+      rows,
+      r07: makeR07Mock([
+        { docenteId: 'd-ind-06', nombre: 'Lopez Carlos' },
+        { docenteId: 'd-ind-07', nombre: 'Martinez Diego' },
+      ]),
+      r03: makeR03Mock([
+        { docenteId: 'd-ind-09', nombre: 'Gomez Felipe' },
+        { docenteId: 'd-ind-11', nombre: 'Tope Prueba' },
+      ]),
+    });
+    const res = await svc.consultarListadoDocentes(CAR_ID, USER_ID, ROL);
+    const { verde, amarillo, rojo, total } = res.distribucionSemaforos!;
+    expect(verde + amarillo + rojo).toBe(total);
+    expect(total).toBe(res.docentes.length);
+    expect(total).toBe(11);
   });
 });

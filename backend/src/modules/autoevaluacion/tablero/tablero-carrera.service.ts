@@ -60,7 +60,7 @@ import type {
   TablroCarreraResponseDto,
   TotalesListadoDocentes,
 } from './tablero-carrera.dto';
-import { evaluarC1, evaluarC2, evaluarC3 } from '../indicadores/ip09.evaluador';
+// DEUDA-MOD-AUT-COMPL-01 cerrada: DS ya no usa evaluarC1/C2/C3 de ip09.
 
 // ── Autorización ──────────────────────────────────────────────────────────────
 
@@ -883,9 +883,15 @@ export class TablroCarreraService {
     // ── Sets de alertas por docenteId ──────────────────────────────────────────
     const topeSet      = new Set((r03result.valor?.enAlerta ?? []).map(d => d.docenteId));
     const sobreSet     = new Set((r07result.valor?.sobreasignados ?? []).map(d => d.docenteId));
-    const sinActSet    = new Set<string>();
+    const sinActAlertSet = new Set<string>(); // badge informativo (incluye exceptuados C4)
+    const sinActPenalSet = new Set<string>(); // penalización K_i (excluye exceptuados C4)
     for (const r of r04Results) {
-      for (const c of (r.valor?.cargosEnAlerta ?? [])) sinActSet.add(c.docenteId);
+      if (!r.valor) continue;
+      const exceptuados = new Set(r.valor.docentesExceptuadosPorC4 ?? []);
+      for (const c of r.valor.cargosEnAlerta) {
+        sinActAlertSet.add(c.docenteId);
+        if (!exceptuados.has(c.docenteId)) sinActPenalSet.add(c.docenteId);
+      }
     }
     const bajaDedConfSet   = new Set((r10result.valor?.enAlerta ?? []).filter(d => !d.incierto).map(d => d.docenteId));
     const bajaDedIncSet    = new Set((r10result.valor?.enAlerta ?? []).filter(d =>  d.incierto).map(d => d.docenteId));
@@ -900,14 +906,21 @@ export class TablroCarreraService {
         );
         const tieneHorasIncompletas = materiasArr.some(m => m.cargaHorariaSemanal === null);
 
-        const c1 = evaluarC1(d) ? 1 : 0;
-        const c2 = evaluarC2(d.tituloGrado) ? 1 : 0;
-        const c3 = evaluarC3(d.areaDisciplinarId) ? 1 : 0;
-        const completitud = 25 * (c1 + c2 + c3 + 1);
-        const fichaScore  = c1 + c2 + c3 + 1;
+        const completitudResult = calcularCompletitudFicha({
+          sexo: d.sexo,
+          fechaNacimiento: d.fechaNacimiento,
+          cuit: d.cuit,
+          tipoDocumento: d.tipoDocumento,
+          tituloGrado: d.tituloGrado,
+          areaDisciplinarId: d.areaDisciplinarId,
+          subareaId: d.subareaId,
+          vinculaciones: [{ estado: 'APROBADA' }],
+        });
+        const completitud = completitudResult.porcentaje;
+        const fichaScore  = completitudResult.porcentaje / 25;
 
         const altaTope        = topeSet.has(docenteId);
-        const altaSinAct      = sinActSet.has(docenteId);
+        const altaSinAct      = sinActPenalSet.has(docenteId); // penalización K_i (sin C4)
         const mediaSobre      = sobreSet.has(docenteId);
         const A               = (altaTope ? 1 : 0) + (altaSinAct ? 1 : 0);
         const M               = mediaSobre ? 1 : 0;
@@ -917,7 +930,7 @@ export class TablroCarreraService {
 
         const alertas: AlertasDocente = {
           altaTope,
-          altaSinActividad:           altaSinAct,
+          altaSinActividad:           sinActAlertSet.has(docenteId), // badge (incluye C4)
           mediaSobreasignado:         mediaSobre,
           informativaBajaDedicacion:  bajaDedConfSet.has(docenteId),
           bajaDedicacionIncierta:     bajaDedIncSet.has(docenteId),

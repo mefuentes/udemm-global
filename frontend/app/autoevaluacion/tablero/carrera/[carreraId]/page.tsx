@@ -1036,7 +1036,7 @@ function PanelDistribucionSemaforos({ dist }: { dist: DistribucionSemaforosCarre
       </div>
 
       <p className="mt-3 text-[10px] text-slate-400">
-        Semáforo por docente: min(completitud_i, consistencia_i).
+        Semáforo por docente: menor valor entre la completitud real de su ficha docente y su consistencia individual.
         <span className="font-semibold text-emerald-600"> EN ORDEN ≥90</span>
         <span className="mx-1">·</span>
         <span className="font-semibold text-amber-600">A REVISAR 60–89</span>

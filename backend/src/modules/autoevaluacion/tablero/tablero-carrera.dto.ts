@@ -288,9 +288,9 @@ export interface AlertasDocente {
  * Una fila del listado de docentes del tablero de carrera (FSD §9.3).
  *
  * semaforo = VERDE (≥90), AMARILLO (60–89), ROJO (<60),
- *   donde score = min(completitud_i, consistencia_i).
- * completitud_i = 25×(C1+C2+C3+1), C4=1 por construcción.
- * consistencia_i = max(0, 100 − 25×A − 10×M), A=ALTA alerts, M=MEDIA alerts.
+ *   donde score = min(C_i, K_i).
+ * C_i = calcularCompletitudFicha().porcentaje (0|25|50|75|100). DEUDA-MOD-AUT-COMPL-01 cerrada.
+ * K_i = consistencia_i = max(0, 100 − 25×A − 10×M), A=ALTA alerts, M=MEDIA alerts.
  */
 export interface FilaDocenteListado {
   docenteId: string;
