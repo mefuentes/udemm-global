@@ -944,3 +944,338 @@ describe('TablroFacultadService — HSEM C.3: dedicaciones usa vigente', () => {
     expect(res.dedicaciones.estadoCalculo).toBe('CALCULADO');
   });
 });
+
+// ── B-07 — Tope horario semanal (R-03) ───────────────────────────────────────
+
+const DOC3_ID = '33333333-3333-4333-8333-333333333333';
+const MAT2_ID = 'mm111111-1111-4111-8111-111111111111';
+const CAT2_ID = 'cc111111-1111-4111-8111-111111111111';
+const PLAN2_ID = 'pp111111-1111-4111-8111-111111111111';
+
+function makeVincR03(
+  docenteId: string,
+  cargaHorariaSemanal: number | null,
+  overrides: Partial<{
+    planEstudioId: string;
+    materiaId: string;
+    catedraId: string;
+    tiempoDedicacionGestionSemanal: string | null;
+    fechaFinGestion: string | null;
+    funcionGestion: string | null;
+    desempenoActualJson: string | null;
+    cargosAcademicosJson: string | null;
+    otrasDedicacionesJson: string | null;
+    nombre: string;
+    apellido: string;
+  }> = {},
+) {
+  return {
+    docenteId,
+    carreraId: CAR1_ID,
+    cargoId: 'cargo-TITULAR',
+    planEstudioId: overrides.planEstudioId ?? PLAN_ID,
+    materiaId: overrides.materiaId ?? MAT_ID,
+    catedraId: overrides.catedraId ?? CAT_ID,
+    carrera: { nombre: 'Ing. en Sistemas' },
+    cargo: { nombre: 'TITULAR' },
+    materia: { cargaHorariaSemanal },
+    docente: {
+      nombre: overrides.nombre ?? 'Juan',
+      apellido: overrides.apellido ?? 'Pérez',
+      tiempoDedicacionGestionSemanal: overrides.tiempoDedicacionGestionSemanal ?? null,
+      fechaFinGestion: overrides.fechaFinGestion ?? null,
+      funcionGestion: overrides.funcionGestion ?? null,
+      desempenoActualJson: overrides.desempenoActualJson ?? null,
+      cargosAcademicosJson: overrides.cargosAcademicosJson ?? null,
+      otrasDedicacionesJson: overrides.otrasDedicacionesJson ?? null,
+    },
+  };
+}
+
+const CONFIG_B07 = { p01TopeH: 40, p02BajaH: 20, p03MaxMat: 3 };
+
+describe('TablroFacultadService — B-07 R-03 tope horario semanal', () => {
+  it('B07-01: sin p01TopeH en config → topeHorario NO_DETERMINABLE', async () => {
+    // La config por defecto no incluye p01TopeH → typeof p01TopeH !== 'number'
+    const svc = makeService();
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.estadoCalculo).toBe('NO_DETERMINABLE');
+    expect(res.topeHorario.limite).toBeNull();
+    expect(res.topeHorario.totalDocentes).toBe(0);
+  });
+
+  it('B07-02: config null → topeHorario NO_DETERMINABLE', async () => {
+    const svc = makeService({
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.estadoCalculo).toBe('NO_DETERMINABLE');
+    expect(res.topeHorario.limite).toBeNull();
+  });
+
+  it('B07-03: sin vinculaciones APROBADAS → topeHorario NO_APLICA con limite configurado', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.estadoCalculo).toBe('NO_APLICA');
+    expect(res.topeHorario.limite).toBe(40);
+    expect(res.topeHorario.totalDocentes).toBe(0);
+  });
+
+  it('B07-04: docente con 25h docencia y sin gestión ni desempeño — bajo el tope 40h → no alerta', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVincR03(DOC1_ID, 25)]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalEnAlerta).toBe(0);
+    expect(res.topeHorario.enAlerta).toHaveLength(0);
+    expect(res.topeHorario.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('B07-05: condición estricta — docente exactamente en el tope no genera alerta', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVincR03(DOC1_ID, 40)]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalEnAlerta).toBe(0);
+    expect(res.topeHorario.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('B07-06: docente supera el tope → aparece en enAlerta con exceso correcto', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVincR03(DOC1_ID, 41)]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalEnAlerta).toBe(1);
+    expect(res.topeHorario.enAlerta[0].docenteId).toBe(DOC1_ID);
+    expect(res.topeHorario.enAlerta[0].usoTope).toBe(41);
+    expect(res.topeHorario.enAlerta[0].exceso).toBe(1);
+    expect(res.topeHorario.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('B07-07: horasGestion (5.1) suma al uso del tope', async () => {
+    // 20h docencia + 25h gestión = 45h > 40h → alerta
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 20, { tiempoDedicacionGestionSemanal: '25', funcionGestion: 'Director' }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalEnAlerta).toBe(1);
+    expect(res.topeHorario.enAlerta[0].horasDocencia).toBe(20);
+    expect(res.topeHorario.enAlerta[0].horasGestion).toBe(25);
+    expect(res.topeHorario.enAlerta[0].usoTope).toBe(45);
+    expect(res.topeHorario.enAlerta[0].exceso).toBe(5);
+  });
+
+  it('B07-08: horasNoAcademico (6.1) suma al uso del tope via desempenoActualJson', async () => {
+    // 10h docencia + 35h no académico = 45h > 40h → alerta
+    const desempenoActualJson = JSON.stringify([{ dedicacionSeman: '35' }]);
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 10, { desempenoActualJson }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalEnAlerta).toBe(1);
+    expect(res.topeHorario.enAlerta[0].horasNoAcademico).toBe(35);
+    expect(res.topeHorario.enAlerta[0].usoTope).toBe(45);
+  });
+
+  it('B07-09: otrasDedicaciones (5.2) suma al uso del tope via otrasDedicacionesJson', async () => {
+    // 15h docencia + 30h otras = 45h > 40h → alerta
+    const otrasDedicacionesJson = JSON.stringify([{ horasSeman: '30' }]);
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 15, { otrasDedicacionesJson }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalEnAlerta).toBe(1);
+    expect(res.topeHorario.enAlerta[0].horasGestion).toBe(30);
+    expect(res.topeHorario.enAlerta[0].usoTope).toBe(45);
+  });
+
+  it('B07-10: deduplicación — misma (plan,materia,cátedra) cuenta una sola vez (DP-08)', async () => {
+    // DOC1 tiene 2 vinculaciones con la MISMA clave → docencia = 25h (no 50h)
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 25),
+          makeVincR03(DOC1_ID, 25), // misma clave → duplicado descartado
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalDocentes).toBe(1);
+    expect(res.topeHorario.totalEnAlerta).toBe(0); // 25h < 40h
+  });
+
+  it('B07-11: combinaciones distintas por (plan,materia,cátedra) se acumulan', async () => {
+    // DOC1 con 2 materias distintas (catedraId diferente) → docencia = 25+20=45h > 40h
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 25, { catedraId: CAT_ID }),
+          makeVincR03(DOC1_ID, 20, { catedraId: CAT2_ID }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.enAlerta[0].horasDocencia).toBe(45);
+    expect(res.topeHorario.enAlerta[0].usoTope).toBe(45);
+    expect(res.topeHorario.enAlerta[0].exceso).toBe(5);
+  });
+
+  it('B07-12: materia sin cargaHorariaSemanal → docente noDeterminable, estadoCalculo PARCIAL', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVincR03(DOC1_ID, null)]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalNoDeterminables).toBe(1);
+    expect(res.topeHorario.totalEnAlerta).toBe(0);
+    expect(res.topeHorario.estadoCalculo).toBe('PARCIAL');
+  });
+
+  it('B07-13: JSON de desempeño con valor no numérico → docente noDeterminable, estadoCalculo PARCIAL', async () => {
+    const desempenoActualJson = JSON.stringify([{ dedicacionSeman: 'N/A' }]);
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 10, { desempenoActualJson }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalNoDeterminables).toBe(1);
+    expect(res.topeHorario.estadoCalculo).toBe('PARCIAL');
+  });
+
+  it('B07-14: dos docentes — uno supera el tope, el otro no → totalEnAlerta=1, totalDocentes=2', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 41, { nombre: 'Ana', apellido: 'López' }),
+          makeVincR03(DOC2_ID, 20, { nombre: 'Beto', apellido: 'Ruiz', materiaId: MAT2_ID }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalDocentes).toBe(2);
+    expect(res.topeHorario.totalEnAlerta).toBe(1);
+    expect(res.topeHorario.enAlerta[0].docenteId).toBe(DOC1_ID);
+    expect(res.topeHorario.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('B07-15: tres docentes con distintos estados — alerta + noDet + normal → PARCIAL', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 41),                                // supera tope
+          makeVincR03(DOC2_ID, null),                               // sin horas → noDet
+          makeVincR03(DOC3_ID, 20, { materiaId: MAT2_ID }),         // bajo el tope
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalDocentes).toBe(3);
+    expect(res.topeHorario.totalEnAlerta).toBe(1);
+    expect(res.topeHorario.totalNoDeterminables).toBe(1);
+    expect(res.topeHorario.estadoCalculo).toBe('PARCIAL');
+  });
+
+  it('B07-16: topeHorario.estadoCalculo contribuye al estadoGeneralCalculo', async () => {
+    // Con 1 noDeterminable → topeHorario PARCIAL → estadoGeneral >= PARCIAL
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVincR03(DOC1_ID, null)]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(['PARCIAL', 'NO_DETERMINABLE']).toContain(res.estadoGeneralCalculo);
+  });
+
+  it('B07-17: cargosAcademicosJson presente toma precedencia sobre tiempoDedicacionGestion', async () => {
+    // cargosAcademicosJson con 30h de gestión + 15h docencia = 45h > 40h → alerta
+    const cargosAcademicosJson = JSON.stringify([{ dedicacionSemanal: '30' }]);
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR03(DOC1_ID, 15, {
+            cargosAcademicosJson,
+            tiempoDedicacionGestionSemanal: '5', // debe ignorarse
+            funcionGestion: 'Director',
+          }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(CONFIG_B07),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.totalEnAlerta).toBe(1);
+    expect(res.topeHorario.enAlerta[0].horasGestion).toBe(30);
+    expect(res.topeHorario.enAlerta[0].usoTope).toBe(45);
+  });
+});

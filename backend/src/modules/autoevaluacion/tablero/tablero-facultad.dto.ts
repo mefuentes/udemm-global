@@ -87,6 +87,27 @@ export interface BloqueDistribucionMaterias {
   estadoCalculo: EstadoCalculo;
 }
 
+// ── Bloque 7 — Tope horario semanal (R-03) ───────────────────────────────────
+
+export interface DocenteAlertaR03Facultad {
+  docenteId: string;
+  nombre: string;
+  horasDocencia: number;
+  horasGestion: number;
+  horasNoAcademico: number;
+  usoTope: number;
+  exceso: number;
+}
+
+export interface BloqueTopeHorario {
+  totalDocentes: number;
+  limite: number | null;
+  totalEnAlerta: number;
+  enAlerta: DocenteAlertaR03Facultad[];
+  totalNoDeterminables: number;
+  estadoCalculo: EstadoCalculo;
+}
+
 // ── Respuesta del endpoint ────────────────────────────────────────────────────
 
 export interface TablroFacultadResponseDto {
@@ -98,5 +119,6 @@ export interface TablroFacultadResponseDto {
   dedicaciones: BloqueDedicaciones;
   cargaAcademica: BloqueCargaAcademica;
   distribucionMaterias: BloqueDistribucionMaterias;
+  topeHorario: BloqueTopeHorario;
   estadoGeneralCalculo: EstadoCalculo;
 }

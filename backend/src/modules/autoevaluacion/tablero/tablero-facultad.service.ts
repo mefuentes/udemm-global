@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { R06EvaluadorService } from '../indicadores/r06.evaluador';
-import { parsearHorasGestion, parsearCargosAcademicosJson } from '../indicadores/r03.evaluador';
+import { parsearHorasGestion, parsearCargosAcademicosJson, parsearHorasNoAcademico } from '../indicadores/r03.evaluador';
 import {
   tieneProyectoInvestigacion,
   tieneVinculacionConHoras,
@@ -18,6 +18,7 @@ import type {
   BloqueDistribucionMaterias,
   BloqueFormacion,
   BloqueInvestigacion,
+  BloqueTopeHorario,
   TablroFacultadResponseDto,
 } from './tablero-facultad.dto';
 
@@ -88,7 +89,7 @@ export class TablroFacultadService {
 
     const fechaEvaluacion = new Date();
 
-    const [composicion, formacion, investigacion, dedicaciones, cargaAcademica, distribucionMaterias] =
+    const [composicion, formacion, investigacion, dedicaciones, cargaAcademica, distribucionMaterias, topeHorario] =
       await Promise.all([
         this.calcularComposicion(facultadId),
         this.calcularFormacion(facultadId),
@@ -96,6 +97,7 @@ export class TablroFacultadService {
         this.calcularDedicaciones(facultadId, fechaEvaluacion),
         this.calcularCargaAcademica(facultadId),
         this.calcularDistribucionMaterias(facultadId, fechaEvaluacion),
+        this.calcularTopeHorario(facultadId, fechaEvaluacion),
       ]);
 
     return {
@@ -107,6 +109,7 @@ export class TablroFacultadService {
       dedicaciones,
       cargaAcademica,
       distribucionMaterias,
+      topeHorario,
       estadoGeneralCalculo: estadoMasRestrictivo(
         composicion.estadoCalculo,
         formacion.estadoCalculo,
@@ -114,6 +117,7 @@ export class TablroFacultadService {
         dedicaciones.estadoCalculo,
         cargaAcademica.estadoCalculo,
         distribucionMaterias.estadoCalculo,
+        topeHorario.estadoCalculo,
       ),
     };
   }
@@ -510,6 +514,154 @@ export class TablroFacultadService {
       totalSobreasignados: sobreasignados.length,
       sobreasignados,
       estadoCalculo: EstadoCalculo.CALCULADO,
+    };
+  }
+
+  /**
+   * Bloque 7 — Tope horario semanal (R-03).
+   * Alerta si horasDocencia + horasGestion(5.1+5.2) + horasNoAcademico(6.1) > P-01.
+   * Condición estricta: igualdad no genera alerta.
+   * Universo: docentes activos con vinculaciones APROBADAS en la facultad.
+   * Deduplicación de docencia: (planEstudioId, materiaId, catedraId) distintas por docente (DP-08).
+   */
+  private async calcularTopeHorario(facultadId: string, fechaEvaluacion: Date): Promise<BloqueTopeHorario> {
+    const config = await this.prisma.autoevaluacionConfigFacultad.findUnique({
+      where: { facultadId },
+      select: { p01TopeH: true },
+    });
+
+    if (!config || typeof config.p01TopeH !== 'number') {
+      return {
+        totalDocentes: 0,
+        limite: null,
+        totalEnAlerta: 0,
+        enAlerta: [],
+        totalNoDeterminables: 0,
+        estadoCalculo: EstadoCalculo.NO_DETERMINABLE,
+      };
+    }
+
+    const limite = config.p01TopeH;
+
+    const vinculaciones = await this.prisma.vinculacionCatedra.findMany({
+      where: { facultadId, estado: 'APROBADA', docente: { activo: true } },
+      select: {
+        docenteId: true,
+        planEstudioId: true,
+        materiaId: true,
+        catedraId: true,
+        materia: { select: { cargaHorariaSemanal: true } },
+        docente: {
+          select: {
+            nombre: true,
+            apellido: true,
+            tiempoDedicacionGestionSemanal: true,
+            fechaFinGestion: true,
+            funcionGestion: true,
+            desempenoActualJson: true,
+            cargosAcademicosJson: true,
+            otrasDedicacionesJson: true,
+          },
+        },
+      },
+    });
+
+    if (vinculaciones.length === 0) {
+      return {
+        totalDocentes: 0,
+        limite,
+        totalEnAlerta: 0,
+        enAlerta: [],
+        totalNoDeterminables: 0,
+        estadoCalculo: EstadoCalculo.NO_APLICA,
+      };
+    }
+
+    // Acumular por docente; deduplicar docencia por (planEstudioId, materiaId, catedraId)
+    type EntradaDocente = {
+      nombre: string;
+      clavesDocencia: Set<string>;
+      horasDocenciaConocidas: number;
+      tieneMateriaSinHoras: boolean;
+      docente: (typeof vinculaciones)[0]['docente'];
+    };
+
+    const porDocente = new Map<string, EntradaDocente>();
+
+    for (const v of vinculaciones) {
+      if (!porDocente.has(v.docenteId)) {
+        porDocente.set(v.docenteId, {
+          nombre: `${v.docente.apellido}, ${v.docente.nombre}`,
+          clavesDocencia: new Set(),
+          horasDocenciaConocidas: 0,
+          tieneMateriaSinHoras: false,
+          docente: v.docente,
+        });
+      }
+      const entry = porDocente.get(v.docenteId)!;
+      const clave = `${v.planEstudioId}:${v.materiaId}:${v.catedraId}`;
+      if (!entry.clavesDocencia.has(clave)) {
+        entry.clavesDocencia.add(clave);
+        const hs = horasSemanalesVigentes(v.materia);
+        if (hs === null) {
+          entry.tieneMateriaSinHoras = true;
+        } else {
+          entry.horasDocenciaConocidas += hs;
+        }
+      }
+    }
+
+    const enAlerta: BloqueTopeHorario['enAlerta'] = [];
+    let noDeterminables = 0;
+    let hayIndeterminados = false;
+
+    for (const [docenteId, entry] of porDocente) {
+      const d = entry.docente;
+
+      const gestionDeclarada = (d.funcionGestion?.trim() ?? '') !== '';
+      const g = d.cargosAcademicosJson?.trim()
+        ? parsearCargosAcademicosJson(d.cargosAcademicosJson, fechaEvaluacion)
+        : parsearHorasGestion(d.tiempoDedicacionGestionSemanal, d.fechaFinGestion, fechaEvaluacion, gestionDeclarada);
+      const otras = parsearOtrasDedicaciones(d.otrasDedicacionesJson);
+      const na = parsearHorasNoAcademico(d.desempenoActualJson);
+
+      const tieneIndeterminado =
+        entry.tieneMateriaSinHoras ||
+        g.indeterminado ||
+        otras.indeterminado ||
+        na.tieneIndeterminados;
+
+      if (tieneIndeterminado) {
+        hayIndeterminados = true;
+        noDeterminables++;
+        continue;
+      }
+
+      const horasDocencia = entry.horasDocenciaConocidas;
+      const horasGestion = g.horas + otras.horas;
+      const horasNoAcademico = na.horas;
+      const usoTope = horasDocencia + horasGestion + horasNoAcademico;
+
+      if (usoTope > limite) {
+        enAlerta.push({
+          docenteId,
+          nombre: entry.nombre,
+          horasDocencia,
+          horasGestion,
+          horasNoAcademico,
+          usoTope,
+          exceso: usoTope - limite,
+        });
+      }
+    }
+
+    return {
+      totalDocentes: porDocente.size,
+      limite,
+      totalEnAlerta: enAlerta.length,
+      enAlerta,
+      totalNoDeterminables: noDeterminables,
+      estadoCalculo: hayIndeterminados ? EstadoCalculo.PARCIAL : EstadoCalculo.CALCULADO,
     };
   }
 }
