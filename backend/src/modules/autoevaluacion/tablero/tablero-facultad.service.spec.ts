@@ -26,6 +26,7 @@ function makeVinc(
   cargoNombre = 'TITULAR',
   cargaHorariaSemanal: number | null = null,
   cargoId = `cargo-${cargoNombre}`,
+  designacionNombre = 'REGULAR RENTADO',
 ) {
   return {
     docenteId,
@@ -38,6 +39,7 @@ function makeVinc(
     cargo: { nombre: cargoNombre },
     docente: { nombre: 'Juan', apellido: 'Pérez' },
     materia: { cargaHorariaSemanal },
+    designacion: { nombre: designacionNombre },
   };
 }
 
@@ -433,6 +435,214 @@ describe('TablroFacultadService — B-01 deduplicación de cargos', () => {
     expect(car1?.totalCargos).toBe(3);  // DOC1-TIT, DOC2-TIT, DOC1-JTP
     expect(car2?.totalDocentes).toBe(1);
     expect(car2?.totalCargos).toBe(1);
+  });
+});
+
+// ── B-01 — Relación P/A y designación regular ─────────────────────────────────
+
+describe('TablroFacultadService — B-01 relación P/A y designación regular', () => {
+  // ── Relación P/A ──────────────────────────────────────────────────────────
+
+  it('RP-01: 2 TITULAR + 1 JTP → relacionProfesoresAuxiliares = 2', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID),
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, `${CARGO_TIT_ID}-b`),
+          makeVinc(DOC2_ID, CAR1_ID, 'JTP',     null, CARGO_JTP_ID),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.relacionProfesoresAuxiliares).toBeCloseTo(2);
+  });
+
+  it('RP-02: 0 TITULAR + 1 JTP → relacionProfesoresAuxiliares = 0', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'JTP', null, CARGO_JTP_ID),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.relacionProfesoresAuxiliares).toBe(0);
+  });
+
+  it('RP-03: solo TITULAR, sin auxiliares → relacionProfesoresAuxiliares = null', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.relacionProfesoresAuxiliares).toBeNull();
+  });
+
+  it('RP-04: cargo Otros no afecta relación; sin auxiliares → null', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR',  null, CARGO_TIT_ID),
+          makeVinc(DOC2_ID, CAR1_ID, 'AYUDANTE', null, CARGO_AYU_ID),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.totalCargosA).toBe(0);
+    expect(res.composicion.relacionProfesoresAuxiliares).toBeNull();
+  });
+
+  // ── Designación regular ───────────────────────────────────────────────────
+
+  it('DR-01: 1 cargo REGULAR RENTADO → docentesConDesignacionRegular=1, cargosRegulares=1, porcentaje=100', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'REGULAR RENTADO'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.docentesConDesignacionRegular).toBe(1);
+    expect(res.composicion.cargosRegulares).toBe(1);
+    expect(res.composicion.cargosInterinos).toBe(0);
+    expect(res.composicion.porcentajeDesignacionRegular).toBeCloseTo(100);
+  });
+
+  it('DR-02: 1 cargo REGULAR AD HONOREM → también cuenta como regular', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'REGULAR AD HONOREM'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.cargosRegulares).toBe(1);
+    expect(res.composicion.docentesConDesignacionRegular).toBe(1);
+  });
+
+  it('DR-03: 1 cargo INTERINO RENTADO → 0 regulares, 1 interino, docentesConDesignacionRegular=0', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'INTERINO RENTADO'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.cargosRegulares).toBe(0);
+    expect(res.composicion.cargosInterinos).toBe(1);
+    expect(res.composicion.docentesConDesignacionRegular).toBe(0);
+    expect(res.composicion.porcentajeDesignacionRegular).toBeCloseTo(0);
+  });
+
+  it('DR-04: 1 cargo INTERINO AD HONOREM → cuenta como interino', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'INTERINO AD HONOREM'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.cargosInterinos).toBe(1);
+    expect(res.composicion.cargosRegulares).toBe(0);
+  });
+
+  it('DR-05: 1 cargo CONTRATADO → cargosContratados=1, ni regular ni interino', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'CONTRATADO'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.cargosRegulares).toBe(0);
+    expect(res.composicion.cargosInterinos).toBe(0);
+    expect(res.composicion.cargosContratados).toBe(1);
+    expect(res.composicion.docentesConDesignacionRegular).toBe(0);
+  });
+
+  it('DR-06: 2 docs — 1 REGULAR + 1 INTERINO → docentesConDesignacionRegular=1, porcentaje=50', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'REGULAR RENTADO'),
+          makeVinc(DOC2_ID, CAR1_ID, 'JTP',     null, CARGO_JTP_ID, 'INTERINO RENTADO'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.docentesConDesignacionRegular).toBe(1);
+    expect(res.composicion.porcentajeDesignacionRegular).toBeCloseTo(50);
+    expect(res.composicion.cargosRegulares).toBe(1);
+    expect(res.composicion.cargosInterinos).toBe(1);
+  });
+
+  it('DR-07: 1 doc con 2 cargos (1 REGULAR + 1 INTERINO) → docentesConDesignacionRegular=1', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'REGULAR RENTADO'),
+          makeVinc(DOC1_ID, CAR1_ID, 'JTP',     null, CARGO_JTP_ID, 'INTERINO RENTADO'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.docentesConDesignacionRegular).toBe(1);
+    expect(res.composicion.cargosRegulares).toBe(1);
+    expect(res.composicion.cargosInterinos).toBe(1);
+  });
+
+  it('DR-08: cargo REGULAR duplicado (mismo key) → cargosRegulares=1, no duplica', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'REGULAR RENTADO'),
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID, 'REGULAR RENTADO'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.cargosRegulares).toBe(1);
+    expect(res.composicion.docentesConDesignacionRegular).toBe(1);
+  });
+
+  it('DR-10: desglose completo — regular+interino+contratado cubre totalCargos', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null, CARGO_TIT_ID,       'REGULAR RENTADO'),
+          makeVinc(DOC1_ID, CAR1_ID, 'JTP',     null, CARGO_JTP_ID,       'INTERINO RENTADO'),
+          makeVinc(DOC2_ID, CAR1_ID, 'TITULAR', null, `${CARGO_TIT_ID}-b`, 'CONTRATADO'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const { cargosRegulares, cargosInterinos, cargosContratados, totalCargos } = res.composicion;
+    expect(cargosRegulares + cargosInterinos + cargosContratados).toBe(totalCargos);
+    expect(cargosRegulares).toBe(1);
+    expect(cargosInterinos).toBe(1);
+    expect(cargosContratados).toBe(1);
+  });
+
+  it('DR-09: sin vinculaciones → docentesConDesignacionRegular=0, porcentaje=null, cargos todos en 0', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.composicion.docentesConDesignacionRegular).toBe(0);
+    expect(res.composicion.porcentajeDesignacionRegular).toBeNull();
+    expect(res.composicion.cargosRegulares).toBe(0);
+    expect(res.composicion.cargosInterinos).toBe(0);
+    expect(res.composicion.cargosContratados).toBe(0);
   });
 });
 

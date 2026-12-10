@@ -180,6 +180,7 @@ export class TablroFacultadService {
         cargoId: true,
         carrera: { select: { nombre: true } },
         cargo: { select: { nombre: true } },
+        designacion: { select: { nombre: true } },
       },
     });
 
@@ -190,15 +191,27 @@ export class TablroFacultadService {
         totalCargosA: 0,
         totalCargosOtros: 0,
         totalCargos: 0,
+        relacionProfesoresAuxiliares: null,
+        docentesConDesignacionRegular: 0,
+        porcentajeDesignacionRegular: null,
+        cargosRegulares: 0,
+        cargosInterinos: 0,
+        cargosContratados: 0,
         porCarrera: [],
         estadoCalculo: EstadoCalculo.NO_APLICA,
       };
     }
 
+    const DESIGNACIONES_REGULAR = new Set(['REGULAR RENTADO', 'REGULAR AD HONOREM']);
+    const DESIGNACIONES_INTERINO = new Set(['INTERINO RENTADO', 'INTERINO AD HONOREM']);
+    const DESIGNACIONES_CONTRATADO = new Set(['CONTRATADO']);
+
     // Deduplicación global: clave (carreraId, docenteId, cargoId)
     const docentesUnicos = new Set(vinculaciones.map((v) => v.docenteId));
     const cargosGlobalVistos = new Set<string>();
     let totalCargosP = 0, totalCargosA = 0, totalCargosOtros = 0;
+    let cargosRegulares = 0, cargosInterinos = 0, cargosContratados = 0;
+    const docentesRegularesSet = new Set<string>();
 
     for (const v of vinculaciones) {
       const claveGlobal = `${v.carreraId}:${v.docenteId}:${v.cargoId}`;
@@ -209,6 +222,16 @@ export class TablroFacultadService {
       if (cat === 'P') totalCargosP++;
       else if (cat === 'A') totalCargosA++;
       else totalCargosOtros++;
+
+      const desNombre = v.designacion?.nombre?.trim().toUpperCase() ?? '';
+      if (DESIGNACIONES_REGULAR.has(desNombre)) {
+        cargosRegulares++;
+        docentesRegularesSet.add(v.docenteId);
+      } else if (DESIGNACIONES_INTERINO.has(desNombre)) {
+        cargosInterinos++;
+      } else if (DESIGNACIONES_CONTRATADO.has(desNombre)) {
+        cargosContratados++;
+      }
     }
 
     // Agrupación por carrera con deduplicación (docenteId, cargoId) dentro de cada carrera
@@ -229,12 +252,21 @@ export class TablroFacultadService {
       totalCargos: e.cargos.size,
     }));
 
+    const N = docentesUnicos.size;
+    const DR = docentesRegularesSet.size;
+
     return {
-      totalDocentes: docentesUnicos.size,
+      totalDocentes: N,
       totalCargosP,
       totalCargosA,
       totalCargosOtros,
       totalCargos: totalCargosP + totalCargosA + totalCargosOtros,
+      relacionProfesoresAuxiliares: totalCargosA === 0 ? null : totalCargosP / totalCargosA,
+      docentesConDesignacionRegular: DR,
+      porcentajeDesignacionRegular: N === 0 ? null : (DR / N) * 100,
+      cargosRegulares,
+      cargosInterinos,
+      cargosContratados,
       porCarrera,
       estadoCalculo: EstadoCalculo.CALCULADO,
     };

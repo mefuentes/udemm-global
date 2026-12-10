@@ -17,6 +17,12 @@ export interface BloqueComposicion {
   totalCargosA: number;
   totalCargosOtros: number;
   totalCargos: number;
+  relacionProfesoresAuxiliares: number | null;
+  docentesConDesignacionRegular: number;
+  porcentajeDesignacionRegular: number | null;
+  cargosRegulares: number;
+  cargosInterinos: number;
+  cargosContratados: number;
   porCarrera: DistribucionCarreraFacultad[];
   estadoCalculo: EstadoCalculo;
 }

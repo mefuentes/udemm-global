@@ -74,13 +74,14 @@ function EtiquetaBloque({ numero, titulo }: { numero: string; titulo: string }) 
   );
 }
 
-function Metrica({ label, valor, destaca = false }: {
-  label: string; valor: string | number; destaca?: boolean;
+function Metrica({ label, valor, destaca = false, subtext }: {
+  label: string; valor: string | number; destaca?: boolean; subtext?: string;
 }) {
   return (
     <div className={`rounded-lg px-3 py-2 border text-center ${destaca ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
       <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-0.5 leading-tight">{label}</p>
       <p className={`text-sm font-bold tabular-nums ${destaca ? 'text-red-700' : 'text-slate-700'}`}>{valor}</p>
+      {subtext && <p className="text-[10px] text-slate-400 mt-0.5 leading-tight">{subtext}</p>}
     </div>
   );
 }
@@ -108,15 +109,36 @@ function BloqueComposicion({ dato }: { dato: TablroFacultadResponse }) {
       </div>
     );
   }
+
+  const relacionPA = comp.relacionProfesoresAuxiliares === null
+    ? '—'
+    : comp.relacionProfesoresAuxiliares.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' : 1';
+
+  const pctRegular = comp.porcentajeDesignacionRegular === null
+    ? '—'
+    : comp.porcentajeDesignacionRegular.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <EtiquetaBloque numero="B-01" titulo="Composición del plantel" />
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        <Metrica label="Docentes únicos" valor={comp.totalDocentes} />
-        <Metrica label="Cargos P" valor={comp.totalCargosP} />
-        <Metrica label="Cargos A" valor={comp.totalCargosA} />
-        <Metrica label="Cargos Otros" valor={comp.totalCargosOtros} />
+        <Metrica label="Docentes totales" valor={comp.totalDocentes} />
+        <Metrica label="Cargos de profesor" valor={comp.totalCargosP} />
+        <Metrica label="Cargos de auxiliar" valor={comp.totalCargosA} />
+        <Metrica label="Otros cargos" valor={comp.totalCargosOtros} />
         <Metrica label="Total cargos" valor={comp.totalCargos} />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+        <Metrica
+          label="Relación profesores/auxiliares"
+          valor={relacionPA}
+          subtext={`${comp.totalCargosP} de profesor · ${comp.totalCargosA} de auxiliar`}
+        />
+        <Metrica
+          label="Con designación regular"
+          valor={pctRegular}
+          subtext={`De ${comp.totalCargos} cargos: ${comp.cargosRegulares} ${comp.cargosRegulares === 1 ? 'regular' : 'regulares'} · ${comp.cargosInterinos} ${comp.cargosInterinos === 1 ? 'interino' : 'interinos'} · ${comp.cargosContratados} ${comp.cargosContratados === 1 ? 'contratado' : 'contratados'}`}
+        />
       </div>
       {comp.porCarrera.length > 0 && (
         <details className="mt-3 group">
