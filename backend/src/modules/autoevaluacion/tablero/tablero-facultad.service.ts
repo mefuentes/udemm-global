@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { ScopeService } from '../../scopes/scope.service';
 import { R06EvaluadorService } from '../indicadores/r06.evaluador';
 import { parsearHorasGestion, parsearCargosAcademicosJson, parsearHorasNoAcademico } from '../indicadores/r03.evaluador';
 import { evaluarC2Faltantes } from '../indicadores/r12.evaluador';
@@ -76,6 +77,7 @@ export class TablroFacultadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly r06: R06EvaluadorService,
+    private readonly scope: ScopeService,
   ) {}
 
   async consultarFacultad(
@@ -86,6 +88,10 @@ export class TablroFacultadService {
     if (!ROLES_MODAUT_FACULTAD.has(rolNombre)) {
       throw new ForbiddenException('Rol sin acceso al tablero de facultad');
     }
+
+    // Scope check antes de existence check para evitar enumeración de IDs por roles territoriales
+    const tieneScope = await this.scope.tieneScopeFacultad(usuarioId, rolNombre, facultadId);
+    if (!tieneScope) throw new ForbiddenException('Acceso fuera del scope autorizado');
 
     const facultad = await this.prisma.facultad.findUnique({
       where: { id: facultadId },

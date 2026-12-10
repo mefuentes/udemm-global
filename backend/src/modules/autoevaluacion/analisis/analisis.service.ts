@@ -62,6 +62,9 @@ export class AnalisisService {
       throw new ForbiddenException('Rol sin acceso al análisis de facultad');
     }
 
+    const tieneScope = await this.scope.tieneScopeFacultad(usuarioId, rolNombre, facultadId);
+    if (!tieneScope) throw new ForbiddenException('Acceso fuera del scope autorizado');
+
     const fechaInicio = new Date();
     let registro = await this.prisma.analisisEjecucion.create({
       data: {
@@ -120,6 +123,11 @@ export class AnalisisService {
   ): Promise<ResultadoAnalisisCarrera> {
     if (!ROLES_MODAUT.has(rolNombre)) {
       throw new ForbiddenException('Rol sin acceso al análisis de carrera');
+    }
+
+    if (!ROLES_GLOBALES.has(rolNombre)) {
+      const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
+      if (!tieneScope) throw new ForbiddenException('Acceso fuera del scope autorizado');
     }
 
     const facultadId = await this._facultadDeCarrera(carreraId);
@@ -183,6 +191,17 @@ export class AnalisisService {
       throw new ForbiddenException('Rol sin acceso al análisis de plan');
     }
 
+    if (!ROLES_GLOBALES.has(rolNombre)) {
+      const plan = await this.prisma.planEstudio.findUnique({
+        where: { id: planEstudioId },
+        select: { carreraId: true },
+      });
+      // Roles territoriales no deben saber si el plan existe (anti-enumeración)
+      if (!plan) throw new ForbiddenException();
+      const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, plan.carreraId);
+      if (!tieneScope) throw new ForbiddenException('Acceso fuera del scope autorizado');
+    }
+
     const facultadId = await this._facultadDePlan(planEstudioId);
     const fechaInicio = new Date();
     let registro = await this.prisma.analisisEjecucion.create({
@@ -239,6 +258,7 @@ export class AnalisisService {
 
   async obtenerHistorialFacultad(
     facultadId: string,
+    usuarioId: string,
     rolNombre: string,
     pagina = 1,
     porPagina = POR_PAGINA_DEFAULT,
@@ -246,11 +266,14 @@ export class AnalisisService {
     if (!ROLES_FACULTAD.has(rolNombre)) {
       throw new ForbiddenException('Rol sin acceso al historial de facultad');
     }
+    const tieneScope = await this.scope.tieneScopeFacultad(usuarioId, rolNombre, facultadId);
+    if (!tieneScope) throw new ForbiddenException('Acceso fuera del scope autorizado');
     return this._historial('FACULTAD', facultadId, pagina, porPagina);
   }
 
   async obtenerHistorialCarrera(
     carreraId: string,
+    usuarioId: string,
     rolNombre: string,
     pagina = 1,
     porPagina = POR_PAGINA_DEFAULT,
@@ -258,17 +281,30 @@ export class AnalisisService {
     if (!ROLES_MODAUT.has(rolNombre)) {
       throw new ForbiddenException('Rol sin acceso al historial de carrera');
     }
+    const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
+    if (!tieneScope) throw new ForbiddenException('Acceso fuera del scope autorizado');
     return this._historial('CARRERA', carreraId, pagina, porPagina);
   }
 
   async obtenerHistorialPlan(
     planEstudioId: string,
+    usuarioId: string,
     rolNombre: string,
     pagina = 1,
     porPagina = POR_PAGINA_DEFAULT,
   ): Promise<HistorialAnalisis> {
     if (!ROLES_MODAUT.has(rolNombre)) {
       throw new ForbiddenException('Rol sin acceso al historial de plan');
+    }
+    if (!ROLES_GLOBALES.has(rolNombre)) {
+      const plan = await this.prisma.planEstudio.findUnique({
+        where: { id: planEstudioId },
+        select: { carreraId: true },
+      });
+      // Roles territoriales no deben saber si el plan existe (anti-enumeración)
+      if (!plan) throw new ForbiddenException();
+      const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, plan.carreraId);
+      if (!tieneScope) throw new ForbiddenException('Acceso fuera del scope autorizado');
     }
     return this._historial('PLAN', planEstudioId, pagina, porPagina);
   }

@@ -60,8 +60,8 @@ const makeService = (prisma: any, scope: any) =>
 
 describe('ConfigPlanService — obtenerUmbrales', () => {
 
-  describe('Caso 1: plan inexistente → 404', () => {
-    it('lanza NotFoundException si el plan no existe', async () => {
+  describe('Caso 1: plan inexistente → 404 para roles globales, 403 para roles territoriales', () => {
+    it('lanza NotFoundException si el plan no existe y el rol es global', async () => {
       const prisma = makePrisma({
         planEstudio: {
           findUnique: jest.fn().mockResolvedValue(null),
@@ -73,6 +73,20 @@ describe('ConfigPlanService — obtenerUmbrales', () => {
       await expect(
         service.obtenerUmbrales(PLAN_ID, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('lanza ForbiddenException si el plan no existe y el rol es DIRECTOR_CARRERA (anti-enumeración)', async () => {
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findUniqueOrThrow: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+      const service = makeService(prisma, makeScope());
+      await expect(
+        service.obtenerUmbrales(PLAN_ID, USUARIO_ID, 'DIRECTOR_CARRERA'),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 

@@ -139,9 +139,8 @@ export class IndicadoresService {
         where: { id: contexto.planEstudioId },
         select: { carreraId: true },
       });
-      if (!plan) {
-        throw new NotFoundException(`Plan ${contexto.planEstudioId} no encontrado`);
-      }
+      // Roles territoriales no deben saber si el plan existe (anti-enumeración)
+      if (!plan) throw new ForbiddenException();
       carreraIdTarget = plan.carreraId;
       contexto.carreraId = carreraIdTarget;
     }

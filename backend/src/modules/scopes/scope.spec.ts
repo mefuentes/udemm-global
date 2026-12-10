@@ -46,6 +46,11 @@ function makePrismaDecano(tieneFacultadA: boolean, carreraFacultadId: string) {
       findFirst: jest.fn().mockResolvedValue(
         tieneFacultadA ? { facultadId: FACULTAD_A_ID } : null,
       ),
+      findUnique: jest.fn().mockImplementation(({ where }: any) =>
+        tieneFacultadA && where.usuarioId_facultadId.facultadId === FACULTAD_A_ID
+          ? Promise.resolve({ usuarioId: USUARIO_ID, facultadId: FACULTAD_A_ID })
+          : Promise.resolve(null),
+      ),
     },
     carrera: {
       findUnique: jest.fn().mockResolvedValue({ facultadId: carreraFacultadId }),
@@ -244,6 +249,76 @@ describe('ScopeService — infraestructura de scopes institucionales (FASE 1)', 
       const service = makeService(makePrismaDecano(true, FACULTAD_A_ID));
       await expect(service.getCarrerasEnScope(USUARIO_ID, 'DECANO'))
         .resolves.toEqual([CARRERA_A_ID]);
+    });
+  });
+
+  // ── 11. tieneScopeFacultad — DECANO ──────────────────────────────────────
+
+  describe('tieneScopeFacultad — DECANO', () => {
+    it('DECANO con Facultad A → true sobre Facultad A', async () => {
+      const service = makeService(makePrismaDecano(true, FACULTAD_A_ID));
+      await expect(service.tieneScopeFacultad(USUARIO_ID, 'DECANO', FACULTAD_A_ID))
+        .resolves.toBe(true);
+    });
+
+    it('DECANO con Facultad A → false sobre Facultad B', async () => {
+      const service = makeService(makePrismaDecano(true, FACULTAD_A_ID));
+      await expect(service.tieneScopeFacultad(USUARIO_ID, 'DECANO', FACULTAD_B_ID))
+        .resolves.toBe(false);
+    });
+
+    it('DECANO sin asignación → false', async () => {
+      const service = makeService(makePrismaDecano(false, FACULTAD_A_ID));
+      await expect(service.tieneScopeFacultad(USUARIO_ID, 'DECANO', FACULTAD_A_ID))
+        .resolves.toBe(false);
+    });
+
+    it('usa findUnique con clave compuesta usuarioId_facultadId', async () => {
+      const prisma = makePrismaDecano(true, FACULTAD_A_ID);
+      const service = makeService(prisma);
+      await service.tieneScopeFacultad(USUARIO_ID, 'DECANO', FACULTAD_A_ID);
+      expect(prisma.usuarioFacultad.findUnique).toHaveBeenCalledWith({
+        where: { usuarioId_facultadId: { usuarioId: USUARIO_ID, facultadId: FACULTAD_A_ID } },
+      });
+    });
+  });
+
+  // ── 12. tieneScopeFacultad — roles globales ───────────────────────────────
+
+  describe.each([
+    ['SECRETARIA_ACADEMICA'],
+    ['RECTORADO'],
+    ['ADMINISTRADOR_SISTEMA'],
+    ['ADMINISTRATIVO'],
+  ])('tieneScopeFacultad — rol global %s', (rol) => {
+    it('devuelve true sin consultar la BD', async () => {
+      const prisma = {
+        usuarioCarrera:  { findUnique: jest.fn(), findMany: jest.fn() },
+        usuarioFacultad: { findFirst: jest.fn(), findUnique: jest.fn() },
+        carrera:         { findUnique: jest.fn(), findMany: jest.fn() },
+      };
+      const service = makeService(prisma);
+      await expect(service.tieneScopeFacultad(USUARIO_ID, rol, FACULTAD_A_ID))
+        .resolves.toBe(true);
+      expect(prisma.usuarioFacultad.findUnique).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── 13. tieneScopeFacultad — rol sin scope de Facultad ───────────────────
+
+  describe('tieneScopeFacultad — rol DIRECTOR_CARRERA', () => {
+    it('devuelve false (no tiene scope directo sobre Facultad)', async () => {
+      const service = makeService(makePrismaDirector(true));
+      await expect(service.tieneScopeFacultad(USUARIO_ID, 'DIRECTOR_CARRERA', FACULTAD_A_ID))
+        .resolves.toBe(false);
+    });
+  });
+
+  describe('tieneScopeFacultad — rol DOCENTE', () => {
+    it('devuelve false', async () => {
+      const service = makeService(makePrismaDecano(true, FACULTAD_A_ID));
+      await expect(service.tieneScopeFacultad(USUARIO_ID, 'DOCENTE', FACULTAD_A_ID))
+        .resolves.toBe(false);
     });
   });
 

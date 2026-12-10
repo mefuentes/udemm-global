@@ -538,6 +538,20 @@ describe('IndicadoresService — autorización y scope', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
+  it('IDOR: planEstudioId inexistente con rol territorial → ForbiddenException (anti-enumeración)', async () => {
+    const reg = new RegistroIndicadores();
+    const scope = makeScope({ tieneScope: true });
+    const prisma = makePrisma({
+      planEstudio: { findUnique: jest.fn().mockResolvedValue(null) },
+    });
+    await expect(
+      makeSvc(scope, prisma, reg).evaluar({
+        codigoIndicador: 'R-11',
+        contexto: makeContexto({ rolNombre: DIRECTOR, carreraId: undefined, planEstudioId: 'plan-inexistente' }),
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
   it('planEstudioId válido resuelve carreraId y verifica scope', async () => {
     const reg = new RegistroIndicadores();
     const scope = makeScope({ tieneScope: true });

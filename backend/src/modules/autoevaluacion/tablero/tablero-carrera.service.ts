@@ -162,14 +162,15 @@ export class TablroCarreraService {
       throw new ForbiddenException('Rol sin acceso a MOD-AUT');
     }
 
+    // Scope check antes de existence check para evitar enumeración de IDs por roles territoriales
+    const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
+    if (!tieneScope) throw new ForbiddenException();
+
     const carrera = await this.prisma.carrera.findUnique({
       where: { id: carreraId },
       select: { id: true },
     });
     if (!carrera) throw new NotFoundException(`Carrera ${carreraId} no encontrada`);
-
-    const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
-    if (!tieneScope) throw new ForbiddenException();
 
     const fechaEvaluacion = new Date();
 
@@ -735,14 +736,15 @@ export class TablroCarreraService {
       throw new ForbiddenException('Rol sin acceso a MOD-AUT');
     }
 
+    // Scope check antes de existence check para evitar enumeración de IDs por roles territoriales
+    const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
+    if (!tieneScope) throw new ForbiddenException();
+
     const carrera = await this.prisma.carrera.findUnique({
       where: { id: carreraId },
       select: { id: true },
     });
     if (!carrera) throw new NotFoundException(`Carrera ${carreraId} no encontrada`);
-
-    const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
-    if (!tieneScope) throw new ForbiddenException();
 
     const fechaEvaluacion = new Date();
 
@@ -1273,14 +1275,15 @@ export class TablroCarreraService {
       throw new ForbiddenException('Rol sin acceso a MOD-AUT');
     }
 
+    // Scope check antes de existence check para evitar enumeración de IDs por roles territoriales
+    const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
+    if (!tieneScope) throw new ForbiddenException();
+
     const carrera = await this.prisma.carrera.findUnique({
       where: { id: carreraId },
       select: { id: true },
     });
     if (!carrera) throw new NotFoundException(`Carrera ${carreraId} no encontrada`);
-
-    const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
-    if (!tieneScope) throw new ForbiddenException();
 
     const fechaEvaluacion = new Date();
 

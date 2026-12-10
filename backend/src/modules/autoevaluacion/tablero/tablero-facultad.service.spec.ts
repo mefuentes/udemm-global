@@ -64,6 +64,12 @@ function makeDocente(
   };
 }
 
+// ── Scope mock ────────────────────────────────────────────────────────────────
+
+function makeScopeMock(returns = true) {
+  return { tieneScopeFacultad: jest.fn().mockResolvedValue(returns) };
+}
+
 // ── R06 mock ──────────────────────────────────────────────────────────────────
 
 function makeR06Result(overrides: Partial<{
@@ -97,6 +103,7 @@ function makeR06Mock(resultado = makeR06Result()) {
 function makeService(
   prismaOverrides: Partial<Record<string, jest.Mock>> = {},
   r06Mock = makeR06Mock(),
+  scopeMock = makeScopeMock(),
 ) {
   const defaultPrisma = {
     facultad: {
@@ -129,7 +136,7 @@ function makeService(
     },
   };
 
-  return new TablroFacultadService(prisma as any, r06Mock as any);
+  return new TablroFacultadService(prisma as any, r06Mock as any, scopeMock as any);
 }
 
 // ── Autorización ──────────────────────────────────────────────────────────────
@@ -145,10 +152,20 @@ describe('TablroFacultadService — autorización', () => {
     await expect(svc.consultarFacultad(FAC_ID, USER_ID, 'DOCENTE')).rejects.toThrow(ForbiddenException);
   });
 
-  it('DECANO → accede', async () => {
-    const svc = makeService();
+  it('DECANO con scope autorizado → accede', async () => {
+    const svc = makeService({}, makeR06Mock(), makeScopeMock(true));
     const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
     expect(res.facultadId).toBe(FAC_ID);
+  });
+
+  it('DECANO fuera de scope → ForbiddenException (IDOR)', async () => {
+    const svc = makeService({}, makeR06Mock(), makeScopeMock(false));
+    await expect(svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('DECANO sin asignación de facultad → ForbiddenException', async () => {
+    const svc = makeService({}, makeR06Mock(), makeScopeMock(false));
+    await expect(svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO')).rejects.toThrow(ForbiddenException);
   });
 
   it('SECRETARIA_ACADEMICA → accede', async () => {
@@ -157,11 +174,21 @@ describe('TablroFacultadService — autorización', () => {
     expect(res).toBeDefined();
   });
 
-  it('facultad inexistente → NotFoundException', async () => {
+  it('facultad inexistente (rol global) → NotFoundException', async () => {
+    // Para roles globales el scope check pasa, luego la existence check lanza NotFoundException
     const svc = makeService({
       facultad: { findUnique: jest.fn().mockResolvedValue(null) } as any,
     });
-    await expect(svc.consultarFacultad('no-existe', USER_ID, 'DECANO')).rejects.toThrow(NotFoundException);
+    await expect(svc.consultarFacultad('no-existe', USER_ID, 'SECRETARIA_ACADEMICA')).rejects.toThrow(NotFoundException);
+  });
+
+  it('DECANO con facultad inexistente → ForbiddenException (anti-enumeración)', async () => {
+    // Scope check primero: DECANO sin asociación a 'no-existe' recibe ForbiddenException,
+    // no NotFoundException — evita revelar si el ID existe.
+    const svc = makeService({
+      facultad: { findUnique: jest.fn().mockResolvedValue(null) } as any,
+    }, makeR06Mock(), makeScopeMock(false));
+    await expect(svc.consultarFacultad('no-existe', USER_ID, 'DECANO')).rejects.toThrow(ForbiddenException);
   });
 });
 

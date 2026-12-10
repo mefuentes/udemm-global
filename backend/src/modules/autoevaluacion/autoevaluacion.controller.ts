@@ -314,7 +314,7 @@ export class AutoevaluacionController {
     @Query('porPagina', new ParseIntPipe({ optional: true })) porPagina = 10,
     @Req() req: any,
   ) {
-    return this.analisis.obtenerHistorialFacultad(facultadId, req.user.rol.nombre, pagina, porPagina);
+    return this.analisis.obtenerHistorialFacultad(facultadId, req.user.id, req.user.rol.nombre, pagina, porPagina);
   }
 
   @Get('analisis/carrera/:carreraId/historial')
@@ -325,7 +325,7 @@ export class AutoevaluacionController {
     @Query('porPagina', new ParseIntPipe({ optional: true })) porPagina = 10,
     @Req() req: any,
   ) {
-    return this.analisis.obtenerHistorialCarrera(carreraId, req.user.rol.nombre, pagina, porPagina);
+    return this.analisis.obtenerHistorialCarrera(carreraId, req.user.id, req.user.rol.nombre, pagina, porPagina);
   }
 
   @Get('analisis/plan/:planEstudioId/historial')
@@ -336,7 +336,7 @@ export class AutoevaluacionController {
     @Query('porPagina', new ParseIntPipe({ optional: true })) porPagina = 10,
     @Req() req: any,
   ) {
-    return this.analisis.obtenerHistorialPlan(planEstudioId, req.user.rol.nombre, pagina, porPagina);
+    return this.analisis.obtenerHistorialPlan(planEstudioId, req.user.id, req.user.rol.nombre, pagina, porPagina);
   }
 
   @Get('analisis/ejecucion/:ejecucionId')

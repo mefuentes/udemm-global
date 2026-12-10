@@ -73,6 +73,32 @@ export class ScopeService {
   }
 
   /**
+   * Determina si el usuario tiene scope institucional sobre la Facultad indicada.
+   *
+   * @param usuarioId  - id del usuario autenticado
+   * @param rolNombre  - nombre del rol activo del usuario
+   * @param facultadId - id de la Facultad a evaluar
+   * @returns true si el usuario puede operar sobre esa Facultad (scope permitido)
+   */
+  async tieneScopeFacultad(
+    usuarioId: string,
+    rolNombre: string,
+    facultadId: string,
+  ): Promise<boolean> {
+    if (ScopeService.ROLES_GLOBALES.has(rolNombre)) return true;
+
+    if (rolNombre === 'DECANO') {
+      const assoc = await this.prisma.usuarioFacultad.findUnique({
+        where: { usuarioId_facultadId: { usuarioId, facultadId } },
+      });
+      return assoc !== null;
+    }
+
+    // DIRECTOR_CARRERA y otros: sin scope directo sobre Facultad
+    return false;
+  }
+
+  /**
    * Devuelve los carreraIds en scope para el usuario.
    *
    * @returns null  → alcance global (sin restricción de Carrera)

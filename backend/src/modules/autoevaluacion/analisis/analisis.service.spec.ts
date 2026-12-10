@@ -102,8 +102,16 @@ function makePrisma(overrides: {
   };
 }
 
-function makeScope() {
-  return { getCarrerasEnScope: jest.fn().mockResolvedValue([CAR_ID]) };
+function makeScope(tieneScopeFacultadResult = true, tieneScopeCarreraResult = true) {
+  return {
+    getCarrerasEnScope: jest.fn().mockResolvedValue([CAR_ID]),
+    tieneScopeFacultad: jest.fn().mockResolvedValue(tieneScopeFacultadResult),
+    tieneScopeCarrera: jest.fn().mockResolvedValue(tieneScopeCarreraResult),
+  };
+}
+
+function makeScopeDenied() {
+  return makeScope(false, false);
 }
 
 function makeService(opts: {
@@ -111,9 +119,10 @@ function makeService(opts: {
   tableroCarrera?: object;
   tableroPlan?: object;
   prisma?: ReturnType<typeof makePrisma>;
+  scope?: ReturnType<typeof makeScope>;
 } = {}) {
   const prisma = opts.prisma ?? makePrisma();
-  const scope = makeScope();
+  const scope = opts.scope ?? makeScope();
   const tableroFacultad = {
     consultarFacultad: jest.fn().mockResolvedValue(makeFacultadResult()),
     ...opts.tableroFacultad,
@@ -300,12 +309,12 @@ describe('AnalisisService — control de acceso', () => {
 
   it('DIRECTOR_CARRERA bloqueado en obtenerHistorialFacultad', async () => {
     const { svc } = makeService();
-    await expect(svc.obtenerHistorialFacultad(FAC_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
+    await expect(svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
   });
 
   it('DOCENTE bloqueado en obtenerHistorialCarrera', async () => {
     const { svc } = makeService();
-    await expect(svc.obtenerHistorialCarrera(CAR_ID, 'DOCENTE')).rejects.toThrow(ForbiddenException);
+    await expect(svc.obtenerHistorialCarrera(CAR_ID, USER_ID, 'DOCENTE')).rejects.toThrow(ForbiddenException);
   });
 
   it('DOCENTE bloqueado en obtenerDetalle', async () => {
@@ -319,7 +328,7 @@ describe('AnalisisService — control de acceso', () => {
 describe('AnalisisService — historial vacío', () => {
   it('retorna total=0 e items=[] cuando no hay ejecuciones', async () => {
     const { svc } = makeService({ prisma: makePrisma({ transactionResult: [0, []] }) });
-    const h = await svc.obtenerHistorialFacultad(FAC_ID, 'DECANO');
+    const h = await svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO');
     expect(h.total).toBe(0);
     expect(h.items).toHaveLength(0);
     expect(h.ambito).toBe('FACULTAD');
@@ -328,7 +337,7 @@ describe('AnalisisService — historial vacío', () => {
 
   it('historial no tiene campo persistenciaPendiente', async () => {
     const { svc } = makeService({ prisma: makePrisma({ transactionResult: [0, []] }) });
-    const h = await svc.obtenerHistorialFacultad(FAC_ID, 'DECANO');
+    const h = await svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO');
     expect(h).not.toHaveProperty('persistenciaPendiente');
   });
 });
@@ -344,7 +353,7 @@ describe('AnalisisService — historial con ejecuciones', () => {
   it('mapea cada fila a ItemHistorial con estadoEjecucion y estadoCalculo', async () => {
     const prisma = makePrisma({ transactionResult: [2, rows] });
     const { svc } = makeService({ prisma });
-    const h = await svc.obtenerHistorialFacultad(FAC_ID, 'DECANO');
+    const h = await svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO');
 
     expect(h.total).toBe(2);
     expect(h.items).toHaveLength(2);
@@ -358,7 +367,7 @@ describe('AnalisisService — historial con ejecuciones', () => {
   it('incluye fechaInicio y fechaFin como strings ISO', async () => {
     const prisma = makePrisma({ transactionResult: [1, [rows[0]]] });
     const { svc } = makeService({ prisma });
-    const h = await svc.obtenerHistorialFacultad(FAC_ID, 'DECANO');
+    const h = await svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO');
     expect(h.items[0].fechaInicio).toBe('2026-10-23T10:00:00.000Z');
     expect(h.items[0].fechaFin).toBe('2026-10-23T10:00:05.000Z');
   });
@@ -370,7 +379,7 @@ describe('AnalisisService — paginación', () => {
   it('usa skip/take correctos para pagina=2, porPagina=5', async () => {
     const prisma = makePrisma({ transactionResult: [12, []] });
     const { svc } = makeService({ prisma });
-    const h = await svc.obtenerHistorialFacultad(FAC_ID, 'DECANO', 2, 5);
+    const h = await svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO', 2, 5);
 
     expect(h.pagina).toBe(2);
     expect(h.porPagina).toBe(5);
@@ -383,7 +392,7 @@ describe('AnalisisService — paginación', () => {
   it('limita porPagina a 50 máximo', async () => {
     const prisma = makePrisma({ transactionResult: [100, []] });
     const { svc } = makeService({ prisma });
-    await svc.obtenerHistorialFacultad(FAC_ID, 'DECANO', 1, 200);
+    await svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO', 1, 200);
     expect(prisma.analisisEjecucion.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 50 }),
     );
@@ -392,7 +401,7 @@ describe('AnalisisService — paginación', () => {
   it('filtra por ambito y entidadId en la query', async () => {
     const prisma = makePrisma({ transactionResult: [0, []] });
     const { svc } = makeService({ prisma });
-    await svc.obtenerHistorialCarrera(CAR_ID, 'SECRETARIA_ACADEMICA');
+    await svc.obtenerHistorialCarrera(CAR_ID, USER_ID, 'SECRETARIA_ACADEMICA');
     expect(prisma.analisisEjecucion.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ ambito: 'CARRERA', entidadId: CAR_ID }),
@@ -403,7 +412,7 @@ describe('AnalisisService — paginación', () => {
   it('aislamiento: historial de carrera no devuelve registros de otra carrera', async () => {
     const prisma = makePrisma({ transactionResult: [0, []] });
     const { svc } = makeService({ prisma });
-    const h = await svc.obtenerHistorialCarrera('otra-carrera-id', 'SECRETARIA_ACADEMICA');
+    const h = await svc.obtenerHistorialCarrera('otra-carrera-id', USER_ID, 'SECRETARIA_ACADEMICA');
     expect(prisma.analisisEjecucion.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ entidadId: 'otra-carrera-id' }),
@@ -458,8 +467,101 @@ describe('AnalisisService — tablero no genera ejecución', () => {
   it('los métodos ejecutar* son los únicos que llaman prisma.create', async () => {
     const { svc, prisma } = makeService();
     // solo consultamos historial y detalle, sin ejecutar
-    await svc.obtenerHistorialFacultad(FAC_ID, 'DECANO');
+    await svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO');
     await svc.obtenerDetalle(EJEC_ID, 'DECANO', USER_ID);
     expect(prisma.analisisEjecucion.create).not.toHaveBeenCalled();
+  });
+});
+
+// ── Seguridad IDOR — scope de Facultad ───────────────────────────────────────
+
+describe('AnalisisService — IDOR scope Facultad', () => {
+  it('ejecutarFacultad: DECANO fuera de scope → ForbiddenException, sin registro en BD', async () => {
+    const { svc, prisma } = makeService({ scope: makeScopeDenied() });
+    await expect(svc.ejecutarFacultad(FAC_ID, USER_ID, 'DECANO')).rejects.toThrow(ForbiddenException);
+    expect(prisma.analisisEjecucion.create).not.toHaveBeenCalled();
+  });
+
+  it('obtenerHistorialFacultad: DECANO fuera de scope → ForbiddenException', async () => {
+    const { svc } = makeService({ scope: makeScopeDenied() });
+    await expect(svc.obtenerHistorialFacultad(FAC_ID, USER_ID, 'DECANO')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('ejecutarFacultad: DECANO con scope autorizado → accede y crea registro', async () => {
+    const { svc, prisma } = makeService({ scope: makeScope(true) });
+    const res = await svc.ejecutarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.metadata.estadoPersistencia).toBe('GUARDADO');
+    expect(prisma.analisisEjecucion.create).toHaveBeenCalled();
+  });
+});
+
+// ── Seguridad IDOR — scope de Carrera y Plan — ejecutar ──────────────────────
+
+describe('AnalisisService — IDOR scope Carrera y Plan — ejecutar', () => {
+  it('ejecutarCarrera: DIRECTOR_CARRERA fuera de scope → ForbiddenException, sin registro en BD', async () => {
+    const { svc, prisma } = makeService({ scope: makeScope(true, false) });
+    await expect(svc.ejecutarCarrera(CAR_ID, USER_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
+    expect(prisma.analisisEjecucion.create).not.toHaveBeenCalled();
+  });
+
+  it('ejecutarCarrera: SECRETARIA_ACADEMICA (global) accede aunque tieneScopeCarrera devuelva false', async () => {
+    const { svc, prisma } = makeService({ scope: makeScope(true, false) });
+    const res = await svc.ejecutarCarrera(CAR_ID, USER_ID, 'SECRETARIA_ACADEMICA');
+    expect(res.metadata.ambito).toBe('CARRERA');
+    expect(prisma.analisisEjecucion.create).toHaveBeenCalled();
+  });
+
+  it('ejecutarPlan: DIRECTOR_CARRERA fuera de scope → ForbiddenException, sin registro en BD', async () => {
+    const { svc, prisma } = makeService({ scope: makeScope(true, false) });
+    await expect(svc.ejecutarPlan(PLAN_ID, USER_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
+    expect(prisma.analisisEjecucion.create).not.toHaveBeenCalled();
+  });
+
+  it('ejecutarPlan: SECRETARIA_ACADEMICA (global) accede aunque tieneScopeCarrera devuelva false', async () => {
+    const { svc, prisma } = makeService({ scope: makeScope(true, false) });
+    const res = await svc.ejecutarPlan(PLAN_ID, USER_ID, 'SECRETARIA_ACADEMICA');
+    expect(res.metadata.ambito).toBe('PLAN');
+    expect(prisma.analisisEjecucion.create).toHaveBeenCalled();
+  });
+
+  it('ejecutarPlan: DIRECTOR_CARRERA con plan inexistente → ForbiddenException, sin registro en BD (anti-enumeración)', async () => {
+    const prisma = makePrisma();
+    (prisma.planEstudio.findUnique as jest.Mock).mockResolvedValue(null);
+    const { svc } = makeService({ prisma });
+    await expect(svc.ejecutarPlan(PLAN_ID, USER_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
+    expect(prisma.analisisEjecucion.create).not.toHaveBeenCalled();
+  });
+});
+
+// ── Seguridad IDOR — scope de Carrera y Plan ─────────────────────────────────
+
+describe('AnalisisService — IDOR scope Carrera y Plan', () => {
+  it('obtenerHistorialCarrera: DIRECTOR_CARRERA fuera de scope → ForbiddenException', async () => {
+    const { svc } = makeService({ scope: makeScope(true, false) });
+    await expect(svc.obtenerHistorialCarrera(CAR_ID, USER_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('obtenerHistorialCarrera: DIRECTOR_CARRERA con scope autorizado → accede', async () => {
+    const { svc } = makeService({ scope: makeScope(true, true) });
+    const h = await svc.obtenerHistorialCarrera(CAR_ID, USER_ID, 'DIRECTOR_CARRERA');
+    expect(h.ambito).toBe('CARRERA');
+  });
+
+  it('obtenerHistorialPlan: DIRECTOR_CARRERA fuera de scope → ForbiddenException', async () => {
+    const { svc } = makeService({ scope: makeScope(true, false) });
+    await expect(svc.obtenerHistorialPlan(PLAN_ID, USER_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('obtenerHistorialPlan: SECRETARIA_ACADEMICA (global) accede sin scope check', async () => {
+    const { svc } = makeService({ scope: makeScope(true, false) });
+    const h = await svc.obtenerHistorialPlan(PLAN_ID, USER_ID, 'SECRETARIA_ACADEMICA');
+    expect(h.ambito).toBe('PLAN');
+  });
+
+  it('obtenerHistorialPlan: DIRECTOR_CARRERA con plan inexistente → ForbiddenException (anti-enumeración)', async () => {
+    const prisma = makePrisma();
+    (prisma.planEstudio.findUnique as jest.Mock).mockResolvedValue(null);
+    const { svc } = makeService({ prisma });
+    await expect(svc.obtenerHistorialPlan(PLAN_ID, USER_ID, 'DIRECTOR_CARRERA')).rejects.toThrow(ForbiddenException);
   });
 });

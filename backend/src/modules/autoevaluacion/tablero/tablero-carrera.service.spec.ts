@@ -418,6 +418,12 @@ describe('TablroCarreraService', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
+    it('DIRECTOR_CARRERA con carrera inexistente → ForbiddenException (anti-enumeración)', async () => {
+      await expect(
+        makeSvc({ carrera: null }, false).consultarCarrera(CAR_ID, USR.usuarioId, 'DIRECTOR_CARRERA'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
     it('lanza ForbiddenException si el usuario no tiene scope sobre la carrera', async () => {
       await expect(
         makeSvc({}, false).consultarCarrera(CAR_ID, USR.usuarioId, USR.rolNombre),

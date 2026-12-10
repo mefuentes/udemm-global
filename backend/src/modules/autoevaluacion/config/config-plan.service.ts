@@ -105,7 +105,11 @@ export class ConfigPlanService {
         horasMinFormacionPractica: true,
       },
     });
-    if (!plan) throw new NotFoundException(`Plan de estudio ${planEstudioId} no encontrado`);
+    if (!plan) {
+      // Roles territoriales no deben saber si el plan existe (anti-enumeración)
+      if (rolNombre === 'DIRECTOR_CARRERA' || rolNombre === 'DECANO') throw new ForbiddenException();
+      throw new NotFoundException(`Plan de estudio ${planEstudioId} no encontrado`);
+    }
 
     const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, plan.carreraId);
     if (!tieneScope) throw new ForbiddenException();
