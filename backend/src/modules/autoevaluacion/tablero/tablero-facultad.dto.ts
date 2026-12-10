@@ -1,4 +1,5 @@
 import type { EstadoCalculo } from '../types/estado-calculo.types';
+import type { PrioridadAlerta } from '../alertas/alertas.dto';
 
 // ── Bloque 1 — Composición del plantel ───────────────────────────────────────
 
@@ -108,6 +109,34 @@ export interface BloqueTopeHorario {
   estadoCalculo: EstadoCalculo;
 }
 
+// ── Bloque 8 — Vinculaciones sin aceptar ─────────────────────────────────────
+
+export type EstadoVinculacionSinAceptar = 'PENDIENTE_DE_APROBACION' | 'RECHAZADA';
+
+export interface VinculacionSinAceptarDetalle {
+  vinculacionId: string;
+  estado: EstadoVinculacionSinAceptar;
+  materiaNombre: string | null;
+  carreraNombre: string | null;
+  planEstudioId: string;
+}
+
+export interface DocenteConVinculacionesSinAceptar {
+  docenteId: string;
+  nombre: string;
+  totalVinculaciones: number;
+  vinculaciones: VinculacionSinAceptarDetalle[];
+}
+
+export interface BloqueVinculacionesSinAceptar {
+  totalDocentes: number;
+  totalDocentesConAlerta: number;
+  docentesConAlerta: DocenteConVinculacionesSinAceptar[];
+  prioridad: PrioridadAlerta;
+  accionSugerida: string;
+  estadoCalculo: EstadoCalculo;
+}
+
 // ── Respuesta del endpoint ────────────────────────────────────────────────────
 
 export interface TablroFacultadResponseDto {
@@ -120,5 +149,6 @@ export interface TablroFacultadResponseDto {
   cargaAcademica: BloqueCargaAcademica;
   distribucionMaterias: BloqueDistribucionMaterias;
   topeHorario: BloqueTopeHorario;
+  vinculacionesSinAceptar: BloqueVinculacionesSinAceptar;
   estadoGeneralCalculo: EstadoCalculo;
 }

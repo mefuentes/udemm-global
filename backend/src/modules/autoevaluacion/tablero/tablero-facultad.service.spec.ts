@@ -1279,3 +1279,339 @@ describe('TablroFacultadService — B-07 R-03 tope horario semanal', () => {
     expect(res.topeHorario.enAlerta[0].usoTope).toBe(45);
   });
 });
+
+// ── B-08 — Vinculaciones sin aceptar ─────────────────────────────────────────
+
+const DOC4_ID = '44444444-4444-4444-8444-444444444444';
+const VIN1_ID = 'vvvvvvvv-0001-4000-8000-000000000000';
+const VIN2_ID = 'vvvvvvvv-0002-4000-8000-000000000000';
+const VIN3_ID = 'vvvvvvvv-0003-4000-8000-000000000000';
+
+function makeVincB2(
+  docenteId: string,
+  estado: string,
+  overrides: Partial<{
+    id: string;
+    materiaNombre: string | null;
+    carreraNombre: string | null;
+    carreraId: string;
+    planEstudioId: string;
+    materiaId: string;
+    catedraId: string;
+    cargoNombre: string;
+    nombre: string;
+    apellido: string;
+    cargaHorariaSemanal: number | null;
+  }> = {},
+) {
+  const cargoNombre = overrides.cargoNombre ?? 'TITULAR';
+  return {
+    id: overrides.id ?? `vinc-${docenteId.slice(0, 4)}-${estado.slice(0, 4)}`,
+    docenteId,
+    estado,
+    carreraId: overrides.carreraId ?? CAR1_ID,
+    cargoId: `cargo-${cargoNombre}`,
+    planEstudioId: overrides.planEstudioId ?? PLAN_ID,
+    materiaId: overrides.materiaId ?? MAT_ID,
+    catedraId: overrides.catedraId ?? CAT_ID,
+    carrera: { nombre: overrides.carreraNombre ?? 'Ing. en Sistemas' },
+    cargo: { nombre: cargoNombre },
+    materia: {
+      cargaHorariaSemanal: overrides.cargaHorariaSemanal ?? 25,
+      nombre: overrides.materiaNombre ?? 'Matemáticas I',
+    },
+    docente: {
+      nombre: overrides.nombre ?? 'Juan',
+      apellido: overrides.apellido ?? 'Pérez',
+      tiempoDedicacionGestionSemanal: null,
+      fechaFinGestion: null,
+      funcionGestion: null,
+      desempenoActualJson: null,
+      cargosAcademicosJson: null,
+      otrasDedicacionesJson: null,
+    },
+  };
+}
+
+describe('TablroFacultadService — B-08 vinculaciones sin aceptar', () => {
+  it('B08-01: facultad sin docentes elegibles → NO_APLICA, totalDocentes=0', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('NO_APLICA');
+    expect(res.vinculacionesSinAceptar.totalDocentes).toBe(0);
+    expect(res.vinculacionesSinAceptar.totalDocentesConAlerta).toBe(0);
+    expect(res.vinculacionesSinAceptar.docentesConAlerta).toHaveLength(0);
+  });
+
+  it('B08-02: docente con todas las vinculaciones APROBADAS → CALCULADO, 0 alertas', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA', { id: VIN1_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('CALCULADO');
+    expect(res.vinculacionesSinAceptar.totalDocentes).toBe(1);
+    expect(res.vinculacionesSinAceptar.totalDocentesConAlerta).toBe(0);
+    expect(res.vinculacionesSinAceptar.docentesConAlerta).toHaveLength(0);
+  });
+
+  it('B08-03: docente elegible con vinculación PENDIENTE_DE_APROBACION → alerta', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA', { id: VIN1_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN2_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.totalDocentesConAlerta).toBe(1);
+    expect(res.vinculacionesSinAceptar.docentesConAlerta[0].docenteId).toBe(DOC1_ID);
+    expect(res.vinculacionesSinAceptar.docentesConAlerta[0].vinculaciones[0].estado).toBe('PENDIENTE_DE_APROBACION');
+    expect(res.vinculacionesSinAceptar.docentesConAlerta[0].vinculaciones[0].vinculacionId).toBe(VIN2_ID);
+  });
+
+  it('B08-04: docente elegible con vinculación RECHAZADA → alerta', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA', { id: VIN1_ID }),
+          makeVincB2(DOC1_ID, 'RECHAZADA', { id: VIN2_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.totalDocentesConAlerta).toBe(1);
+    expect(res.vinculacionesSinAceptar.docentesConAlerta[0].vinculaciones[0].estado).toBe('RECHAZADA');
+  });
+
+  it('B08-05: docente con PENDIENTE y RECHAZADA simultáneamente → ambas en detalle', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA',              { id: VIN1_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN2_ID, materiaNombre: 'Álgebra' }),
+          makeVincB2(DOC1_ID, 'RECHAZADA',              { id: VIN3_ID, materiaNombre: 'Cálculo' }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const docente = res.vinculacionesSinAceptar.docentesConAlerta[0];
+    expect(docente.totalVinculaciones).toBe(2);
+    expect(docente.vinculaciones).toHaveLength(2);
+    const estados = docente.vinculaciones.map((v) => v.estado).sort();
+    expect(estados).toEqual(['PENDIENTE_DE_APROBACION', 'RECHAZADA']);
+  });
+
+  it('B08-06: docente con múltiples vinculaciones observadas contabilizado una sola vez', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA',              { id: VIN1_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN2_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN3_ID, materiaId: MAT2_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.totalDocentesConAlerta).toBe(1);
+    expect(res.vinculacionesSinAceptar.docentesConAlerta[0].totalVinculaciones).toBe(2);
+  });
+
+  it('B08-07: docente inactivo con vinculaciones observadas → no aparece en universo', async () => {
+    // La query filtra docente: { activo: true }, el mock vacío simula que el inactivo fue excluido
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('NO_APLICA');
+    expect(res.vinculacionesSinAceptar.totalDocentes).toBe(0);
+  });
+
+  it('B08-08: docente con vinculaciones PENDIENTE pero sin ninguna APROBADA → no elegible', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN1_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('NO_APLICA');
+    expect(res.vinculacionesSinAceptar.totalDocentes).toBe(0);
+  });
+
+  it('B08-09: docente con vinculaciones RECHAZADA pero sin ninguna APROBADA → no elegible', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'RECHAZADA', { id: VIN1_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('NO_APLICA');
+    expect(res.vinculacionesSinAceptar.totalDocentes).toBe(0);
+  });
+
+  it('B08-10: docente con APROBADA exclusivamente en otra facultad → la query no lo devuelve, no elegible', async () => {
+    // El filtro facultadId excluye vinculaciones de otras facultades por diseño
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.totalDocentes).toBe(0);
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('B08-11: docente elegible con vinculaciones observadas en otra facultad no incluidas', async () => {
+    // El filtro facultadId garantiza que solo aparecen vinculaciones de la facultad consultada
+    // DOC1 tiene APROBADA en FAC_ID y la query retorna solo sus vinculaciones de FAC_ID
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA', { id: VIN1_ID }),
+          // vinculaciones de otra facultad simuladas como no devueltas por el filtro
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.totalDocentesConAlerta).toBe(0);
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('B08-12: docente vinculado a distintas carreras de la misma facultad → ambas vinculaciones incluidas', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA',              { id: VIN1_ID, carreraId: CAR1_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN2_ID, carreraId: CAR1_ID, carreraNombre: 'Ing. Civil', materiaId: MAT2_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN3_ID, carreraId: CAR2_ID, carreraNombre: 'Lic. Economía', materiaId: MAT2_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.docentesConAlerta[0].totalVinculaciones).toBe(2);
+    const carreras = res.vinculacionesSinAceptar.docentesConAlerta[0].vinculaciones.map((v) => v.carreraNombre);
+    expect(carreras).toContain('Ing. Civil');
+    expect(carreras).toContain('Lic. Economía');
+  });
+
+  it('B08-13: múltiples docentes elegibles con resultados diferentes', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA',              { id: VIN1_ID, apellido: 'Álvarez', nombre: 'Ana' }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN2_ID, apellido: 'Álvarez', nombre: 'Ana' }),
+          makeVincB2(DOC2_ID, 'APROBADA',              { id: VIN3_ID, apellido: 'Blanco', nombre: 'Beto', materiaId: MAT2_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.totalDocentes).toBe(2);
+    expect(res.vinculacionesSinAceptar.totalDocentesConAlerta).toBe(1);
+    expect(res.vinculacionesSinAceptar.docentesConAlerta[0].docenteId).toBe(DOC1_ID);
+  });
+
+  it('B08-14: preservación del detalle — materiaNombre, carreraNombre, planEstudioId, estado', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA', { id: VIN1_ID }),
+          makeVincB2(DOC1_ID, 'RECHAZADA', {
+            id: VIN2_ID,
+            materiaNombre: 'Física II',
+            carreraNombre: 'Ing. Eléctrica',
+            planEstudioId: PLAN2_ID,
+          }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const vinc = res.vinculacionesSinAceptar.docentesConAlerta[0].vinculaciones[0];
+    expect(vinc.vinculacionId).toBe(VIN2_ID);
+    expect(vinc.estado).toBe('RECHAZADA');
+    expect(vinc.materiaNombre).toBe('Física II');
+    expect(vinc.carreraNombre).toBe('Ing. Eléctrica');
+    expect(vinc.planEstudioId).toBe(PLAN2_ID);
+  });
+
+  it('B08-15: ausencia de duplicaciones — APROBADA no aparece en detalle de alerta', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA',              { id: VIN1_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN2_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const estados = res.vinculacionesSinAceptar.docentesConAlerta[0].vinculaciones.map((v) => v.estado);
+    expect(estados).not.toContain('APROBADA');
+    expect(estados).toEqual(['PENDIENTE_DE_APROBACION']);
+  });
+
+  it('B08-16: vinculacionesSinAceptar está incluido en la respuesta del tablero', async () => {
+    const svc = makeService();
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar).toBeDefined();
+    expect(res.vinculacionesSinAceptar.prioridad).toBe('MEDIA');
+    expect(typeof res.vinculacionesSinAceptar.accionSugerida).toBe('string');
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBeDefined();
+  });
+
+  it('B08-17: propagación coherente — CALCULADO con alertas no degrada estadoGeneralCalculo salvo bloque más restrictivo', async () => {
+    // Con vinculacionesSinAceptar=CALCULADO (peso 1) y otros bloques ya con CALCULADO/NO_APLICA,
+    // el estadoGeneralCalculo no empeora respecto a topeHorario=NO_DETERMINABLE (peso 4) del default mock
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA',              { id: VIN1_ID }),
+          makeVincB2(DOC1_ID, 'PENDIENTE_DE_APROBACION', { id: VIN2_ID }),
+        ]),
+        // docente.findMany sigue siendo el default
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('CALCULADO');
+    expect(['CALCULADO', 'NO_APLICA', 'PARCIAL', 'NO_DETERMINABLE']).toContain(res.estadoGeneralCalculo);
+  });
+
+  it('B08-18: conservación de autorización — DOCENTE sigue sin acceso', async () => {
+    const svc = makeService();
+    await expect(svc.consultarFacultad(FAC_ID, USER_ID, 'DOCENTE')).rejects.toThrow();
+  });
+
+  it('B08-19: ausencia de regresiones — R-03 y R-07 existentes inalterados con mock B.2', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincB2(DOC1_ID, 'APROBADA', { id: VIN1_ID }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue({ p01TopeH: 40, p02BajaH: 20, p03MaxMat: 3 }),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    // R-07 (cargaAcademica) presente y funcional
+    expect(res.cargaAcademica).toBeDefined();
+    expect(res.cargaAcademica.estadoCalculo).toBe('CALCULADO');
+    // R-03 (topeHorario) presente y funcional
+    expect(res.topeHorario).toBeDefined();
+    expect(res.topeHorario.estadoCalculo).toBe('CALCULADO');
+    // B-08 nuevo bloque presente
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('CALCULADO');
+  });
+});

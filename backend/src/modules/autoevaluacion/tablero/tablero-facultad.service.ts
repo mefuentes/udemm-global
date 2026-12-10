@@ -19,6 +19,7 @@ import type {
   BloqueFormacion,
   BloqueInvestigacion,
   BloqueTopeHorario,
+  BloqueVinculacionesSinAceptar,
   TablroFacultadResponseDto,
 } from './tablero-facultad.dto';
 
@@ -89,7 +90,7 @@ export class TablroFacultadService {
 
     const fechaEvaluacion = new Date();
 
-    const [composicion, formacion, investigacion, dedicaciones, cargaAcademica, distribucionMaterias, topeHorario] =
+    const [composicion, formacion, investigacion, dedicaciones, cargaAcademica, distribucionMaterias, topeHorario, vinculacionesSinAceptar] =
       await Promise.all([
         this.calcularComposicion(facultadId),
         this.calcularFormacion(facultadId),
@@ -98,6 +99,7 @@ export class TablroFacultadService {
         this.calcularCargaAcademica(facultadId),
         this.calcularDistribucionMaterias(facultadId, fechaEvaluacion),
         this.calcularTopeHorario(facultadId, fechaEvaluacion),
+        this.calcularVinculacionesSinAceptar(facultadId),
       ]);
 
     return {
@@ -110,6 +112,7 @@ export class TablroFacultadService {
       cargaAcademica,
       distribucionMaterias,
       topeHorario,
+      vinculacionesSinAceptar,
       estadoGeneralCalculo: estadoMasRestrictivo(
         composicion.estadoCalculo,
         formacion.estadoCalculo,
@@ -118,6 +121,7 @@ export class TablroFacultadService {
         cargaAcademica.estadoCalculo,
         distribucionMaterias.estadoCalculo,
         topeHorario.estadoCalculo,
+        vinculacionesSinAceptar.estadoCalculo,
       ),
     };
   }
@@ -662,6 +666,95 @@ export class TablroFacultadService {
       enAlerta,
       totalNoDeterminables: noDeterminables,
       estadoCalculo: hayIndeterminados ? EstadoCalculo.PARCIAL : EstadoCalculo.CALCULADO,
+    };
+  }
+
+  /**
+   * Bloque 8 — Vinculaciones sin aceptar.
+   * Universo: docentes activos con al menos una vinculación APROBADA en la facultad.
+   * Alerta: vinculaciones PENDIENTE_DE_APROBACION o RECHAZADA del mismo docente en la misma facultad.
+   * Unidad de conteo: docentes únicos; se conserva el detalle de cada vinculación observada.
+   */
+  private async calcularVinculacionesSinAceptar(facultadId: string): Promise<BloqueVinculacionesSinAceptar> {
+    const ACCION_SUGERIDA =
+      'Revisar y regularizar las vinculaciones pendientes de aprobación o rechazadas para los docentes del plantel.';
+
+    const vinculaciones = await this.prisma.vinculacionCatedra.findMany({
+      where: {
+        facultadId,
+        estado: { in: ['APROBADA', 'PENDIENTE_DE_APROBACION', 'RECHAZADA'] },
+        docente: { activo: true },
+      },
+      select: {
+        id: true,
+        docenteId: true,
+        estado: true,
+        planEstudioId: true,
+        materia: { select: { nombre: true } },
+        carrera: { select: { nombre: true } },
+        docente: { select: { nombre: true, apellido: true } },
+      },
+      orderBy: [{ docenteId: 'asc' }, { estado: 'asc' }, { id: 'asc' }],
+    });
+
+    // Identificar docentes elegibles (con al menos una APROBADA en la facultad)
+    const docentesElegibles = new Set<string>();
+    for (const v of vinculaciones) {
+      if (v.estado === 'APROBADA') docentesElegibles.add(v.docenteId);
+    }
+
+    if (docentesElegibles.size === 0) {
+      return {
+        totalDocentes: 0,
+        totalDocentesConAlerta: 0,
+        docentesConAlerta: [],
+        prioridad: 'MEDIA',
+        accionSugerida: ACCION_SUGERIDA,
+        estadoCalculo: EstadoCalculo.NO_APLICA,
+      };
+    }
+
+    // Acumular vinculaciones PENDIENTE/RECHAZADA por docente elegible
+    const porDocente = new Map<string, {
+      nombre: string;
+      vinculaciones: BloqueVinculacionesSinAceptar['docentesConAlerta'][0]['vinculaciones'];
+    }>();
+
+    for (const v of vinculaciones) {
+      if (!docentesElegibles.has(v.docenteId)) continue;
+      if (v.estado !== 'PENDIENTE_DE_APROBACION' && v.estado !== 'RECHAZADA') continue;
+
+      if (!porDocente.has(v.docenteId)) {
+        porDocente.set(v.docenteId, {
+          nombre: `${v.docente.apellido}, ${v.docente.nombre}`,
+          vinculaciones: [],
+        });
+      }
+      porDocente.get(v.docenteId)!.vinculaciones.push({
+        vinculacionId: v.id,
+        estado: v.estado as 'PENDIENTE_DE_APROBACION' | 'RECHAZADA',
+        materiaNombre: v.materia?.nombre ?? null,
+        carreraNombre: v.carrera?.nombre ?? null,
+        planEstudioId: v.planEstudioId,
+      });
+    }
+
+    const docentesConAlerta = Array.from(porDocente.entries()).map(([docenteId, entry]) => ({
+      docenteId,
+      nombre: entry.nombre,
+      totalVinculaciones: entry.vinculaciones.length,
+      vinculaciones: entry.vinculaciones,
+    }));
+
+    docentesConAlerta.sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+    return {
+      totalDocentes: docentesElegibles.size,
+      totalDocentesConAlerta: docentesConAlerta.length,
+      docentesConAlerta,
+      prioridad: 'MEDIA',
+      accionSugerida: ACCION_SUGERIDA,
+      estadoCalculo: EstadoCalculo.CALCULADO,
     };
   }
 }
