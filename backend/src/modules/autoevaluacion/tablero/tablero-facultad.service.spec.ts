@@ -1615,3 +1615,486 @@ describe('TablroFacultadService — B-08 vinculaciones sin aceptar', () => {
     expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('CALCULADO');
   });
 });
+
+// ── B-09 — Datos mínimos docentes (R-12 en contexto Facultad) ────────────────
+
+const DOC5_ID = '55555555-5555-4555-8555-555555555555';
+
+const TITULO_COMPLETO_R12 = JSON.stringify([
+  { denominacion: 'Ingeniero en Sistemas', anio: '2000', pais: 'Argentina', institucion: 'UBA' },
+]);
+
+function makeVincR12(
+  docenteId: string,
+  overrides: Partial<{
+    id: string;
+    estado: string;
+    carreraId: string;
+    cargoNombre: string;
+    nombre: string;
+    apellido: string;
+    tituloGrado: string | null;
+    areaDisciplinarId: string | null;
+    subareaId: string | null;
+    fechaNacimiento: Date | null;
+    sexo: string | null;
+    cuit: string | null;
+    tipoDocumento: string;
+    materiaNombre: string | null;
+    cargaHorariaSemanal: number | null;
+    planEstudioId: string;
+    materiaId: string;
+    catedraId: string;
+    carreraNombre: string;
+  }> = {},
+) {
+  const cargoNombre = overrides.cargoNombre ?? 'TITULAR';
+  return {
+    id: overrides.id ?? `r12-${docenteId.slice(0, 4)}-001`,
+    docenteId,
+    carreraId: overrides.carreraId ?? CAR1_ID,
+    cargoId: `cargo-${cargoNombre}`,
+    planEstudioId: overrides.planEstudioId ?? PLAN_ID,
+    materiaId: overrides.materiaId ?? MAT_ID,
+    catedraId: overrides.catedraId ?? CAT_ID,
+    estado: overrides.estado ?? 'APROBADA',
+    carrera: { nombre: overrides.carreraNombre ?? 'Ing. en Sistemas' },
+    cargo: { nombre: cargoNombre },
+    materia: {
+      cargaHorariaSemanal: overrides.cargaHorariaSemanal ?? 25,
+      nombre: overrides.materiaNombre ?? 'Matemáticas I',
+    },
+    docente: {
+      nombre: overrides.nombre ?? 'Juan',
+      apellido: overrides.apellido ?? 'Pérez',
+      tituloGrado:
+        overrides.tituloGrado !== undefined ? overrides.tituloGrado : TITULO_COMPLETO_R12,
+      areaDisciplinarId:
+        overrides.areaDisciplinarId !== undefined ? overrides.areaDisciplinarId : 'area-001',
+      subareaId:
+        overrides.subareaId !== undefined ? overrides.subareaId : 'subarea-001',
+      fechaNacimiento:
+        overrides.fechaNacimiento !== undefined ? overrides.fechaNacimiento : new Date('1980-01-01'),
+      sexo: overrides.sexo !== undefined ? overrides.sexo : 'M',
+      cuit: overrides.cuit !== undefined ? overrides.cuit : '20-12345678-9',
+      tipoDocumento: overrides.tipoDocumento ?? 'DNI',
+      // R-03 JSON fields (compatibilidad con calcularTopeHorario)
+      tiempoDedicacionGestionSemanal: null,
+      fechaFinGestion: null,
+      funcionGestion: null,
+      desempenoActualJson: null,
+      cargosAcademicosJson: null,
+      otrasDedicacionesJson: null,
+    },
+  };
+}
+
+describe('TablroFacultadService — B-09 datos mínimos docentes', () => {
+  it('B09-01: facultad sin docentes elegibles → NO_APLICA, totalDocentes=0', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('NO_APLICA');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(0);
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(0);
+    expect(res.datosMinimosDocentes.docentesConObservaciones).toHaveLength(0);
+  });
+
+  it('B09-02: docente con todos los datos mínimos completos → CALCULADO, 0 observaciones', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVincR12(DOC1_ID)]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('CALCULADO');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(1);
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(0);
+    expect(res.datosMinimosDocentes.docentesConObservaciones).toHaveLength(0);
+  });
+
+  it('B09-03: docente sin fecha de nacimiento → faltantes incluye fechaNacimiento', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { fechaNacimiento: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(1);
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].faltantes).toContain('fechaNacimiento');
+  });
+
+  it('B09-04: docente sin sexo → faltantes incluye sexo', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { sexo: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].faltantes).toContain('sexo');
+  });
+
+  it('B09-05: docente sin ambos datos personales → faltantes incluye sexo y fechaNacimiento', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { sexo: null, fechaNacimiento: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const faltantes = res.datosMinimosDocentes.docentesConObservaciones[0].faltantes;
+    expect(faltantes).toContain('sexo');
+    expect(faltantes).toContain('fechaNacimiento');
+  });
+
+  it('B09-06: docente sin título de grado (null) → faltantes incluye formacionGrado', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { tituloGrado: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].faltantes).toContain('formacionGrado');
+  });
+
+  it('B09-07: docente sin área disciplinar → faltantes incluye areaDisciplinar', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { areaDisciplinarId: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].faltantes).toContain('areaDisciplinar');
+  });
+
+  it('B09-08: docente con múltiples dimensiones incumplidas → todas listadas en faltantes', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, {
+            fechaNacimiento: null,
+            tituloGrado: null,
+            areaDisciplinarId: null,
+          }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const faltantes = res.datosMinimosDocentes.docentesConObservaciones[0].faltantes;
+    expect(faltantes).toContain('fechaNacimiento');
+    expect(faltantes).toContain('formacionGrado');
+    expect(faltantes).toContain('areaDisciplinar');
+    expect(faltantes.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('B09-09: docente con todos los datos mínimos faltantes → aparece con todos los ítems', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, {
+            sexo: null,
+            fechaNacimiento: null,
+            cuit: null,
+            tituloGrado: null,
+            areaDisciplinarId: null,
+            subareaId: null,
+          }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const faltantes = res.datosMinimosDocentes.docentesConObservaciones[0].faltantes;
+    expect(faltantes).toContain('sexo');
+    expect(faltantes).toContain('fechaNacimiento');
+    expect(faltantes).toContain('cuit');
+    expect(faltantes).toContain('formacionGrado');
+    expect(faltantes).toContain('areaDisciplinar');
+    expect(faltantes).toContain('subarea');
+    expect(faltantes).toHaveLength(6);
+  });
+
+  it('B09-10: valores vacíos o JSON inválido tratados como faltantes según lógica vigente', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, {
+            sexo: '   ',              // solo espacios → evaluado como vacío
+            tituloGrado: 'no_es_json', // JSON inválido → formacionGrado faltante
+          }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const faltantes = res.datosMinimosDocentes.docentesConObservaciones[0].faltantes;
+    expect(faltantes).toContain('sexo');
+    expect(faltantes).toContain('formacionGrado');
+  });
+
+  it('B09-11: docente con múltiples vinculaciones APROBADAS evaluado una sola vez', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { id: 'r12-vinc-01' }),
+          makeVincR12(DOC1_ID, { id: 'r12-vinc-02', materiaId: MAT2_ID }),
+          makeVincR12(DOC1_ID, { id: 'r12-vinc-03', catedraId: CAT2_ID }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(1);
+    expect(res.datosMinimosDocentes.docentesConObservaciones).toHaveLength(0);
+  });
+
+  it('B09-12: docente vinculado a distintas carreras de la misma facultad evaluado una vez', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { carreraId: CAR1_ID }),
+          makeVincR12(DOC1_ID, { carreraId: CAR2_ID, materiaId: MAT2_ID, tituloGrado: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    // Deduplicado: 1 docente, evaluado con los datos del primer registro
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(1);
+    // El primer registro tiene datos completos → 0 observaciones
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(0);
+  });
+
+  it('B09-13: docente inactivo → excluido por filtro DB (mock vacío simula exclusión)', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('NO_APLICA');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(0);
+  });
+
+  it('B09-14: docente sin vinculaciones APROBADAS → no incluido (mock vacío simula exclusión)', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(0);
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('B09-15: docente con APROBADA exclusivamente en otra facultad → filtro facultadId lo excluye', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(0);
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('B09-16: múltiples docentes con diferentes resultados', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { apellido: 'Álvarez', nombre: 'Ana' }),            // completo
+          makeVincR12(DOC2_ID, { apellido: 'Blanco', nombre: 'Beto', tituloGrado: null }), // incompleto
+          makeVincR12(DOC3_ID, { apellido: 'Castro', nombre: 'Carlos', sexo: null }), // incompleto
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(3);
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(2);
+  });
+
+  it('B09-17: una única observación por docente aunque tenga múltiples incumplimientos', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, {
+            sexo: null,
+            fechaNacimiento: null,
+            tituloGrado: null,
+            areaDisciplinarId: null,
+          }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    // Una sola entrada por docente
+    expect(res.datosMinimosDocentes.docentesConObservaciones).toHaveLength(1);
+    // Todos los incumplimientos en la misma entrada
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].docenteId).toBe(DOC1_ID);
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].faltantes.length).toBeGreaterThan(1);
+  });
+
+  it('B09-18: prioridad MEDIA y acción sugerida correcta', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVincR12(DOC1_ID)]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.prioridad).toBe('MEDIA');
+    expect(res.datosMinimosDocentes.accionSugerida).toMatch(/completar.*datos mínimos/i);
+  });
+
+  it('B09-19: ordenamiento determinista — apellido ASC, luego docenteId como desempate para homónimos', async () => {
+    // DOC2_ID < DOC3_ID < DOC5_ID lexicográficamente para el desempate
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC5_ID, { apellido: 'Martínez', nombre: 'Ana', sexo: null }),
+          makeVincR12(DOC2_ID, { apellido: 'Martínez', nombre: 'Ana', sexo: null }),  // homónimo DOC5
+          makeVincR12(DOC3_ID, { apellido: 'Álvarez', nombre: 'Pedro', sexo: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const nombres = res.datosMinimosDocentes.docentesConObservaciones.map((d) => d.nombre);
+    // Álvarez antes que Martínez
+    expect(nombres[0]).toMatch(/Álvarez/);
+    expect(nombres[1]).toMatch(/Martínez/);
+    expect(nombres[2]).toMatch(/Martínez/);
+    // Desempate por docenteId: DOC2_ID < DOC5_ID
+    const ids = res.datosMinimosDocentes.docentesConObservaciones.slice(1).map((d) => d.docenteId);
+    expect(ids[0]).toBe(DOC2_ID);
+    expect(ids[1]).toBe(DOC5_ID);
+  });
+
+  it('B09-20: datosMinimosDocentes está incluido en la respuesta del tablero', async () => {
+    const svc = makeService();
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes).toBeDefined();
+    expect(res.datosMinimosDocentes.prioridad).toBe('MEDIA');
+    expect(typeof res.datosMinimosDocentes.accionSugerida).toBe('string');
+    expect(res.datosMinimosDocentes.estadoCalculo).toBeDefined();
+  });
+
+  it('B09-21: propagación coherente — CALCULADO no degrada estadoGeneralCalculo', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { tituloGrado: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('CALCULADO');
+    expect(['CALCULADO', 'NO_APLICA', 'PARCIAL', 'NO_DETERMINABLE']).toContain(res.estadoGeneralCalculo);
+  });
+
+  it('B09-22: conservación de autorización — DOCENTE sigue sin acceso', async () => {
+    const svc = makeService();
+    await expect(svc.consultarFacultad(FAC_ID, USER_ID, 'DOCENTE')).rejects.toThrow();
+  });
+
+  it('B09-23: equivalencia funcional con R-12 — cuit y subarea también evaluados', async () => {
+    // La lógica es equivalente a R-12: cuit y subarea son ítems evaluados (no solo los 4 listados en la spec)
+    const svcConCuit = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { cuit: null, tipoDocumento: 'DNI' }),
+        ]),
+      } as any,
+    });
+    const resCuit = await svcConCuit.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(resCuit.datosMinimosDocentes.docentesConObservaciones[0].faltantes).toContain('cuit');
+
+    // PASAPORTE exime del cuit
+    const svcPasaporte = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { cuit: null, tipoDocumento: 'PASAPORTE' }),
+        ]),
+      } as any,
+    });
+    const resPasaporte = await svcPasaporte.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(resPasaporte.datosMinimosDocentes.totalConObservaciones).toBe(0);
+
+    // subarea ausente también genera observación
+    const svcSubarea = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { subareaId: null }),
+        ]),
+      } as any,
+    });
+    const resSubarea = await svcSubarea.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(resSubarea.datosMinimosDocentes.docentesConObservaciones[0].faltantes).toContain('subarea');
+  });
+
+  it('B09-24: ausencia de regresiones — R-03, R-04, R-07 y B-08 inalterados', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { tituloGrado: null }),
+        ]),
+      } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue({ p01TopeH: 40, p02BajaH: 20, p03MaxMat: 3 }),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    // R-07 (cargaAcademica)
+    expect(res.cargaAcademica).toBeDefined();
+    expect(res.cargaAcademica.estadoCalculo).toBe('CALCULADO');
+    // R-03 (topeHorario)
+    expect(res.topeHorario).toBeDefined();
+    expect(res.topeHorario.estadoCalculo).toBe('CALCULADO');
+    // B-08 (vinculacionesSinAceptar)
+    expect(res.vinculacionesSinAceptar).toBeDefined();
+    expect(res.vinculacionesSinAceptar.estadoCalculo).toBe('CALCULADO');
+    // B-09 (datosMinimosDocentes)
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('CALCULADO');
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(1);
+  });
+
+  it('B09-25: docente cross-facultad con datos faltantes → incluido con observaciones (DT-B3-10)', async () => {
+    // DT-B3-10: DOC1 tiene también vinculaciones APROBADAS en otra facultad (FAC2_ID), pero la query
+    // de Prisma filtra por facultadId=FAC_ID, por lo que el mock solo devuelve la fila de esta facultad.
+    // La inclusión cross-facultad es intencional: el DECANO es responsable de todos los docentes
+    // que dictan en su facultad, independientemente de si también enseñan en otras facultades.
+    // Limitación del test: los mocks no pueden demostrar la existencia de vinculaciones en FAC2_ID;
+    // la cobertura real de la exclusión cross-facultad requiere integración con PostgreSQL.
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID, { fechaNacimiento: null }),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('CALCULADO');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(1);
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(1);
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].docenteId).toBe(DOC1_ID);
+    expect(res.datosMinimosDocentes.docentesConObservaciones[0].faltantes).toContain('fechaNacimiento');
+  });
+
+  it('B09-26: docente cross-facultad con datos completos → incluido sin observaciones (DT-B3-10)', async () => {
+    // DT-B3-10: mismo escenario cross-facultad que B09-25, pero el docente tiene todos los datos
+    // completos. Se verifica que la inclusión en el universo no genera observaciones falsas.
+    // La query filtra por facultadId: el mock devuelve solo la vinculación de esta facultad.
+    // Limitación del test: sin integración real con PostgreSQL no se puede verificar la coexistencia
+    // de vinculaciones en otra facultad.
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVincR12(DOC1_ID),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.datosMinimosDocentes.estadoCalculo).toBe('CALCULADO');
+    expect(res.datosMinimosDocentes.totalDocentes).toBe(1);
+    expect(res.datosMinimosDocentes.totalConObservaciones).toBe(0);
+    expect(res.datosMinimosDocentes.docentesConObservaciones).toHaveLength(0);
+  });
+});

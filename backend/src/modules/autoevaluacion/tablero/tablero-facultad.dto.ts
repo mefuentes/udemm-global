@@ -1,5 +1,6 @@
 import type { EstadoCalculo } from '../types/estado-calculo.types';
 import type { PrioridadAlerta } from '../alertas/alertas.dto';
+import type { ItemFichaR12 } from '../indicadores/r12.evaluador';
 
 // ── Bloque 1 — Composición del plantel ───────────────────────────────────────
 
@@ -137,6 +138,23 @@ export interface BloqueVinculacionesSinAceptar {
   estadoCalculo: EstadoCalculo;
 }
 
+// ── Bloque 9 — Datos mínimos docentes (R-12 en contexto Facultad) ────────────
+
+export interface DocenteConDatosMinimosFaltantes {
+  docenteId: string;
+  nombre: string;
+  faltantes: ItemFichaR12[];
+}
+
+export interface BloqueDatosMinimosDocentes {
+  totalDocentes: number;
+  totalConObservaciones: number;
+  docentesConObservaciones: DocenteConDatosMinimosFaltantes[];
+  prioridad: PrioridadAlerta;
+  accionSugerida: string;
+  estadoCalculo: EstadoCalculo;
+}
+
 // ── Respuesta del endpoint ────────────────────────────────────────────────────
 
 export interface TablroFacultadResponseDto {
@@ -150,5 +168,6 @@ export interface TablroFacultadResponseDto {
   distribucionMaterias: BloqueDistribucionMaterias;
   topeHorario: BloqueTopeHorario;
   vinculacionesSinAceptar: BloqueVinculacionesSinAceptar;
+  datosMinimosDocentes: BloqueDatosMinimosDocentes;
   estadoGeneralCalculo: EstadoCalculo;
 }

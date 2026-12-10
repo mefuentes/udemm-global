@@ -100,7 +100,7 @@ const DP_CARGO_VIGENTE: DatoFaltante = {
 
 // ── Función auxiliar C2 ───────────────────────────────────────────────────────
 
-function evaluarC2Faltantes(tituloGradoRaw: string | null): ItemFichaR12[] {
+export function evaluarC2Faltantes(tituloGradoRaw: string | null): ItemFichaR12[] {
   if (!tituloGradoRaw?.trim()) return ['formacionGrado'];
   let arr: unknown;
   try { arr = JSON.parse(tituloGradoRaw); } catch { return ['formacionGrado']; }

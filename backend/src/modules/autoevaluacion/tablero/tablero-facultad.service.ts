@@ -2,6 +2,8 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { PrismaService } from '../../../prisma/prisma.service';
 import { R06EvaluadorService } from '../indicadores/r06.evaluador';
 import { parsearHorasGestion, parsearCargosAcademicosJson, parsearHorasNoAcademico } from '../indicadores/r03.evaluador';
+import { evaluarC2Faltantes } from '../indicadores/r12.evaluador';
+import type { ItemFichaR12 } from '../indicadores/r12.evaluador';
 import {
   tieneProyectoInvestigacion,
   tieneVinculacionConHoras,
@@ -14,12 +16,14 @@ import { EstadoCalculo } from '../types/estado-calculo.types';
 import type {
   BloqueCargaAcademica,
   BloqueComposicion,
+  BloqueDatosMinimosDocentes,
   BloqueDedicaciones,
   BloqueDistribucionMaterias,
   BloqueFormacion,
   BloqueInvestigacion,
   BloqueTopeHorario,
   BloqueVinculacionesSinAceptar,
+  DocenteConDatosMinimosFaltantes,
   TablroFacultadResponseDto,
 } from './tablero-facultad.dto';
 
@@ -90,7 +94,7 @@ export class TablroFacultadService {
 
     const fechaEvaluacion = new Date();
 
-    const [composicion, formacion, investigacion, dedicaciones, cargaAcademica, distribucionMaterias, topeHorario, vinculacionesSinAceptar] =
+    const [composicion, formacion, investigacion, dedicaciones, cargaAcademica, distribucionMaterias, topeHorario, vinculacionesSinAceptar, datosMinimosDocentes] =
       await Promise.all([
         this.calcularComposicion(facultadId),
         this.calcularFormacion(facultadId),
@@ -100,6 +104,7 @@ export class TablroFacultadService {
         this.calcularDistribucionMaterias(facultadId, fechaEvaluacion),
         this.calcularTopeHorario(facultadId, fechaEvaluacion),
         this.calcularVinculacionesSinAceptar(facultadId),
+        this.calcularDatosMinimosDocentes(facultadId),
       ]);
 
     return {
@@ -113,6 +118,7 @@ export class TablroFacultadService {
       distribucionMaterias,
       topeHorario,
       vinculacionesSinAceptar,
+      datosMinimosDocentes,
       estadoGeneralCalculo: estadoMasRestrictivo(
         composicion.estadoCalculo,
         formacion.estadoCalculo,
@@ -122,6 +128,7 @@ export class TablroFacultadService {
         distribucionMaterias.estadoCalculo,
         topeHorario.estadoCalculo,
         vinculacionesSinAceptar.estadoCalculo,
+        datosMinimosDocentes.estadoCalculo,
       ),
     };
   }
@@ -752,6 +759,110 @@ export class TablroFacultadService {
       totalDocentes: docentesElegibles.size,
       totalDocentesConAlerta: docentesConAlerta.length,
       docentesConAlerta,
+      prioridad: 'MEDIA',
+      accionSugerida: ACCION_SUGERIDA,
+      estadoCalculo: EstadoCalculo.CALCULADO,
+    };
+  }
+
+  /**
+   * Bloque 9 — Datos mínimos docentes (R-12 en contexto Facultad).
+   *
+   * Universo: docentes activos con al menos una VinculacionCatedra APROBADA en la facultad evaluada.
+   * Criterios: misma lógica que R-12 (C1 personales, C2 formación grado, C3 área disciplinar).
+   * Estado: NO_APLICA (sin docentes elegibles) o CALCULADO.
+   *
+   * DT-B3-10 — Inclusión de docentes cross-facultad (intencional):
+   * Los docentes que también tienen vinculaciones APROBADAS en otras facultades son incluidos.
+   * Los criterios de completitud (sexo, fechaNacimiento, cuit, tituloGrado, areaDisciplinar, subarea)
+   * son atributos globales del docente, no específicos a una carrera. El DECANO es responsable
+   * del plantel de su facultad. La exclusión cross-facultad del indicador R-12 (r12.evaluador.ts)
+   * aplica solo al cómputo del indicador CONEAU; no aplica a este bloque operacional del tablero.
+   */
+  private async calcularDatosMinimosDocentes(facultadId: string): Promise<BloqueDatosMinimosDocentes> {
+    const ACCION_SUGERIDA =
+      'Revisar y completar los datos mínimos requeridos en las fichas de los docentes observados.';
+
+    const rows = await this.prisma.vinculacionCatedra.findMany({
+      where: {
+        facultadId,
+        estado: 'APROBADA',
+        docente: { activo: true },
+      },
+      select: {
+        docenteId: true,
+        docente: {
+          select: {
+            nombre: true,
+            apellido: true,
+            tituloGrado: true,
+            areaDisciplinarId: true,
+            subareaId: true,
+            fechaNacimiento: true,
+            sexo: true,
+            cuit: true,
+            tipoDocumento: true,
+          },
+        },
+      },
+      orderBy: [{ docenteId: 'asc' }],
+    });
+
+    // Deduplicate by docenteId — keep first occurrence
+    const seen = new Set<string>();
+    const docentes: typeof rows = [];
+    for (const r of rows) {
+      if (!seen.has(r.docenteId)) {
+        seen.add(r.docenteId);
+        docentes.push(r);
+      }
+    }
+
+    if (docentes.length === 0) {
+      return {
+        totalDocentes: 0,
+        totalConObservaciones: 0,
+        docentesConObservaciones: [],
+        prioridad: 'MEDIA',
+        accionSugerida: ACCION_SUGERIDA,
+        estadoCalculo: EstadoCalculo.NO_APLICA,
+      };
+    }
+
+    const docentesConObservaciones: DocenteConDatosMinimosFaltantes[] = [];
+
+    for (const r of docentes) {
+      const d = r.docente;
+      const nombre = `${d.apellido}, ${d.nombre}`.trim();
+      const faltantes: ItemFichaR12[] = [];
+
+      // C1: datos personales (R12-DP-01)
+      if (!d.sexo?.trim()) faltantes.push('sexo');
+      if (!d.fechaNacimiento) faltantes.push('fechaNacimiento');
+      const esPassport = (d.tipoDocumento ?? 'DNI').toUpperCase() === 'PASAPORTE';
+      if (!esPassport && !d.cuit?.trim()) faltantes.push('cuit');
+
+      // C2: formación de grado con detalle de subcampos
+      faltantes.push(...evaluarC2Faltantes(d.tituloGrado ?? null));
+
+      // C3: área y subárea disciplinar
+      if (!d.areaDisciplinarId) faltantes.push('areaDisciplinar');
+      if (!d.subareaId) faltantes.push('subarea');
+
+      if (faltantes.length > 0) {
+        docentesConObservaciones.push({ docenteId: r.docenteId, nombre, faltantes });
+      }
+    }
+
+    docentesConObservaciones.sort((a, b) => {
+      const c = a.nombre.localeCompare(b.nombre, 'es');
+      return c !== 0 ? c : a.docenteId.localeCompare(b.docenteId);
+    });
+
+    return {
+      totalDocentes: docentes.length,
+      totalConObservaciones: docentesConObservaciones.length,
+      docentesConObservaciones,
       prioridad: 'MEDIA',
       accionSugerida: ACCION_SUGERIDA,
       estadoCalculo: EstadoCalculo.CALCULADO,
