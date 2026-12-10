@@ -363,6 +363,8 @@ export class TablroFacultadService {
         conActividadExtension: 0,
         conAmbasActividades: 0,
         sinNinguna: 0,
+        porcentajeConInvestigacion: null,
+        porcentajeConVinculacion: null,
         estadoCalculo: EstadoCalculo.NO_APLICA,
       };
     }
@@ -373,6 +375,7 @@ export class TablroFacultadService {
       select: { id: true, proyectosInvestigacionJson: true, participacionVinculacionJson: true },
     });
 
+    const N = docentes.length;
     let conPI = 0, conExt = 0, conAmbas = 0;
     for (const d of docentes) {
       const tienePI = tieneProyectoInvestigacion(d.proyectosInvestigacionJson);
@@ -383,11 +386,13 @@ export class TablroFacultadService {
     }
 
     return {
-      totalDocentes: docentes.length,
+      totalDocentes: N,
       conProyectoInvestigacion: conPI,
       conActividadExtension: conExt,
       conAmbasActividades: conAmbas,
-      sinNinguna: docentes.length - (conPI + conExt - conAmbas),
+      sinNinguna: N - (conPI + conExt - conAmbas),
+      porcentajeConInvestigacion: (conPI / N) * 100,
+      porcentajeConVinculacion: (conExt / N) * 100,
       estadoCalculo: EstadoCalculo.CALCULADO,
     };
   }

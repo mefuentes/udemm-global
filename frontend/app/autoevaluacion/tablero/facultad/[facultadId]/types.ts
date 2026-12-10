@@ -58,6 +58,8 @@ export interface BloqueInvestigacion {
   conActividadExtension: number;
   conAmbasActividades: number;
   sinNinguna: number;
+  porcentajeConInvestigacion: number | null;
+  porcentajeConVinculacion: number | null;
   estadoCalculo: EstadoCalculo;
 }
 

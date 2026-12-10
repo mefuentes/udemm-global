@@ -837,6 +837,195 @@ describe('TablroFacultadService — Bloque 3 investigación', () => {
   });
 });
 
+// ── Bloque 3 — Investigación y vinculación — porcentajes ─────────────────────
+
+const vinHorasCero = JSON.stringify([{ actividad: 'Act', horasSemanales: '0' }]);
+const vinMultiple = JSON.stringify([
+  { actividad: 'Act A', horasSemanales: '2' },
+  { actividad: 'Act B', horasSemanales: '3' },
+]);
+const piMultiple = JSON.stringify([
+  { titulo: 'P1', horasSemanales: '0' },
+  { titulo: 'P2', horasSemanales: '0' },
+]);
+
+function makeDocenteRaw(overrides: Partial<ReturnType<typeof makeDocente>>) {
+  return { ...makeDocente(DOC1_ID), ...overrides };
+}
+
+describe('TablroFacultadService — Bloque 3 porcentajes investigación y vinculación', () => {
+  it('IV-01: universo vacío → porcentajes null', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.porcentajeConInvestigacion).toBeNull();
+    expect(res.investigacion.porcentajeConVinculacion).toBeNull();
+    expect(res.investigacion.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('IV-02: docente con un proyecto de investigación → conProyectoInvestigacion=1, pct=50', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, 'P1', null),
+          makeDocente(DOC2_ID, 'Lic.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conProyectoInvestigacion).toBe(1);
+    expect(res.investigacion.porcentajeConInvestigacion).toBe(50);
+  });
+
+  it('IV-03: docente con múltiples proyectos → contabilizado una sola vez', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          { ...makeDocente(DOC1_ID, 'Ing.', null), proyectosInvestigacionJson: piMultiple },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conProyectoInvestigacion).toBe(1);
+    expect(res.investigacion.porcentajeConInvestigacion).toBe(100);
+  });
+
+  it('IV-04: docente con vinculación horas > 0 → conActividadExtension=1, pct=50', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, null, 'Ext A'),
+          makeDocente(DOC2_ID, 'Lic.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conActividadExtension).toBe(1);
+    expect(res.investigacion.porcentajeConVinculacion).toBe(50);
+  });
+
+  it('IV-05: docente con vinculación horas = 0 → no contabilizado', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          { ...makeDocente(DOC1_ID, 'Ing.', null), participacionVinculacionJson: vinHorasCero },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conActividadExtension).toBe(0);
+    expect(res.investigacion.porcentajeConVinculacion).toBe(0);
+  });
+
+  it('IV-06: docente con múltiples actividades de vinculación → contabilizado una vez', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          { ...makeDocente(DOC1_ID, 'Ing.', null), participacionVinculacionJson: vinMultiple },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conActividadExtension).toBe(1);
+    expect(res.investigacion.porcentajeConVinculacion).toBe(100);
+  });
+
+  it('IV-07: docente con investigación y vinculación simultáneas → conAmbasActividades=1', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, 'P1', 'Ext A'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conProyectoInvestigacion).toBe(1);
+    expect(res.investigacion.conActividadExtension).toBe(1);
+    expect(res.investigacion.conAmbasActividades).toBe(1);
+    expect(res.investigacion.porcentajeConInvestigacion).toBe(100);
+    expect(res.investigacion.porcentajeConVinculacion).toBe(100);
+  });
+
+  it('IV-08: ningún docente con actividad → pct=0, sinNinguna=N', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, null, null),
+          makeDocente(DOC2_ID, 'Lic.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.porcentajeConInvestigacion).toBe(0);
+    expect(res.investigacion.porcentajeConVinculacion).toBe(0);
+    expect(res.investigacion.sinNinguna).toBe(2);
+  });
+
+  it('IV-09: todos con investigación y vinculación → pct=100 para ambos', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, 'P1', 'Ext A'),
+          makeDocente(DOC2_ID, 'Lic.', null, 'P2', 'Ext B'),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.porcentajeConInvestigacion).toBe(100);
+    expect(res.investigacion.porcentajeConVinculacion).toBe(100);
+  });
+
+  it('IV-10: JSON inválido en investigación → no contabilizado', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          { ...makeDocente(DOC1_ID, 'Ing.', null), proyectosInvestigacionJson: 'no-es-json' },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conProyectoInvestigacion).toBe(0);
+  });
+
+  it('IV-11: estadoCalculo CALCULADO cuando N > 0', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, 'P1', null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('IV-12: N=3 con 1 docente en investigación → porcentaje sin redondeo prematuro (33,33...)', async () => {
+    const DOC3_ID = '33333333-3333-4333-8333-333333333333';
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID),
+          makeVinc(DOC2_ID),
+          makeVinc(DOC3_ID),
+        ]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, 'P1', null),
+          makeDocente(DOC2_ID, 'Lic.', null, null, null),
+          makeDocente(DOC3_ID, 'Prof.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.investigacion.conProyectoInvestigacion).toBe(1);
+    expect(res.investigacion.porcentajeConInvestigacion).toBeCloseTo(33.333, 2);
+    expect(res.investigacion.porcentajeConInvestigacion).not.toBe(33);
+    expect(res.investigacion.porcentajeConVinculacion).toBe(0);
+  });
+});
+
 // ── Bloque 4 — Dedicaciones ───────────────────────────────────────────────────
 
 describe('TablroFacultadService — Bloque 4 dedicaciones', () => {

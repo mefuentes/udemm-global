@@ -32,6 +32,10 @@ function estadoLabel(ec: EstadoCalculo): string {
   return ec.replace(/_/g, ' ');
 }
 
+function fmtPct(v: number | null): string {
+  return v === null ? '—' : v.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+}
+
 function formatFecha(iso: string): string {
   try {
     return new Date(iso).toLocaleString('es-AR', {
@@ -185,8 +189,6 @@ function BloqueFormacionComp({ form }: { form: BloqueFormacion }) {
   const colorPct = pct === null ? 'text-slate-400' : pct >= 80 ? 'text-emerald-700' : pct >= 50 ? 'text-amber-700' : 'text-red-700';
   const pctPosgrado = form.porcentajeConPosgrado;
   const colorPctPosgrado = pctPosgrado === null ? 'text-slate-400' : pctPosgrado >= 60 ? 'text-teal-700' : pctPosgrado >= 30 ? 'text-amber-700' : 'text-red-700';
-  const fmtPct = (v: number | null) =>
-    v === null ? '—' : v.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
   const N = form.totalDocentes;
   const niveles = [
     { label: 'Doctorado', count: form.docentesDoctorado, pct: form.porcentajeDoctorado, barColor: 'bg-teal-500' },
@@ -260,14 +262,20 @@ function BloqueInvestigacionComp({ inv }: { inv: BloqueInvestigacion }) {
       <EtiquetaBloque numero="B-03" titulo="Investigación y vinculación" />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Metrica label="Total docentes" valor={inv.totalDocentes} />
-        <Metrica label="Proyectos I+D" valor={inv.conProyectoInvestigacion} />
-        <Metrica label="Extensión" valor={inv.conActividadExtension} />
+        <Metrica
+          label={`Con investigación ${fmtPct(inv.porcentajeConInvestigacion)}`}
+          valor={inv.conProyectoInvestigacion}
+        />
+        <Metrica
+          label={`Con vinculación ${fmtPct(inv.porcentajeConVinculacion)}`}
+          valor={inv.conActividadExtension}
+        />
         <Metrica label="Ambas activ." valor={inv.conAmbasActividades} />
       </div>
       {inv.sinNinguna > 0 && (
         <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-200">
           <p className="text-[11px] text-amber-700">
-            {inv.sinNinguna} docente{inv.sinNinguna !== 1 ? 's' : ''} sin proyecto de investigación ni actividad de extensión declarados.
+            {inv.sinNinguna} docente{inv.sinNinguna !== 1 ? 's' : ''} sin proyecto de investigación ni actividad de vinculación declarados.
           </p>
         </div>
       )}
