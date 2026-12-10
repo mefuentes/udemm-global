@@ -36,6 +36,16 @@ export interface BloqueFormacion {
   sinTituloGrado: number;
   sinTituloPosgrado: number;
   completitudPromedio: number | null;
+  docentesDoctorado: number;
+  docentesMaestria: number;
+  docentesEspecializacion: number;
+  docentesSinPosgrado: number;
+  docentesPosgradoIndeterminado: number;
+  porcentajeConPosgrado: number | null;
+  porcentajeDoctorado: number | null;
+  porcentajeMaestria: number | null;
+  porcentajeEspecializacion: number | null;
+  porcentajeSinPosgrado: number | null;
   estadoCalculo: EstadoCalculo;
 }
 

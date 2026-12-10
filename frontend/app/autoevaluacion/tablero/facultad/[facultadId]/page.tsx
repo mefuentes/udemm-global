@@ -183,13 +183,28 @@ function BloqueFormacionComp({ form }: { form: BloqueFormacion }) {
   }
   const pct = form.completitudPromedio;
   const colorPct = pct === null ? 'text-slate-400' : pct >= 80 ? 'text-emerald-700' : pct >= 50 ? 'text-amber-700' : 'text-red-700';
+  const pctPosgrado = form.porcentajeConPosgrado;
+  const colorPctPosgrado = pctPosgrado === null ? 'text-slate-400' : pctPosgrado >= 60 ? 'text-teal-700' : pctPosgrado >= 30 ? 'text-amber-700' : 'text-red-700';
+  const fmtPct = (v: number | null) =>
+    v === null ? '—' : v.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+  const N = form.totalDocentes;
+  const niveles = [
+    { label: 'Doctorado', count: form.docentesDoctorado, pct: form.porcentajeDoctorado, barColor: 'bg-teal-500' },
+    { label: 'Maestría', count: form.docentesMaestria, pct: form.porcentajeMaestria, barColor: 'bg-indigo-500' },
+    { label: 'Especialización', count: form.docentesEspecializacion, pct: form.porcentajeEspecializacion, barColor: 'bg-violet-500' },
+    { label: 'Sin posgrado', count: form.docentesSinPosgrado, pct: form.porcentajeSinPosgrado, barColor: 'bg-slate-400' },
+  ];
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <EtiquetaBloque numero="B-02" titulo="Formación docente" />
       <div className="flex items-center gap-4 mb-3">
         <div className="text-center flex-shrink-0">
-          <p className={`text-4xl font-black tabular-nums ${colorPct}`}>{pct ?? '—'}%</p>
+          <p className={`text-4xl font-black tabular-nums ${colorPct}`}>{fmtPct(pct)}</p>
           <p className="text-[10px] text-slate-400 mt-0.5">con título de grado</p>
+        </div>
+        <div className="text-center flex-shrink-0">
+          <p className={`text-4xl font-black tabular-nums ${colorPctPosgrado}`}>{fmtPct(pctPosgrado)}</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">con posgrado</p>
         </div>
         <div className="grid grid-cols-2 gap-2 flex-1">
           <Metrica label="Con grado" valor={form.conTituloGrado} />
@@ -198,7 +213,30 @@ function BloqueFormacionComp({ form }: { form: BloqueFormacion }) {
           <Metrica label="Sin posgrado" valor={form.sinTituloPosgrado} />
         </div>
       </div>
-      <div className="flex justify-end mt-1">
+      <div className="mt-3">
+        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-2">Distribución por máximo nivel de posgrado</p>
+        <div className="space-y-2">
+          {niveles.map(({ label, count, pct: p, barColor }) => (
+            <div key={label} className="flex items-center gap-2 text-xs">
+              <span className="w-28 text-slate-600 shrink-0">{label}</span>
+              <div className="flex-1 bg-slate-100 rounded-full h-2 overflow-hidden">
+                <div
+                  className={`${barColor} h-2 rounded-full transition-all`}
+                  style={{ width: `${p ?? 0}%` }}
+                />
+              </div>
+              <span className="w-7 text-right tabular-nums text-slate-700">{count}</span>
+              <span className="w-10 text-right tabular-nums text-slate-500">{fmtPct(p)}</span>
+            </div>
+          ))}
+        </div>
+        {form.docentesPosgradoIndeterminado > 0 && (
+          <p className="mt-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            {form.docentesPosgradoIndeterminado} docente{form.docentesPosgradoIndeterminado !== 1 ? 's' : ''} con datos de posgrado no clasificables. El cálculo es parcial.
+          </p>
+        )}
+      </div>
+      <div className="flex justify-end mt-2">
         <EstadoBadge ec={ec} />
       </div>
     </div>

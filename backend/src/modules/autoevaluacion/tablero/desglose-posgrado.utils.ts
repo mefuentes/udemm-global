@@ -81,3 +81,65 @@ export function calcularDesglosePosgrado(docentes: DocenteConMaxPosgrado[]): Des
 
   return { doctorado, maestria, especializacion };
 }
+
+/** Desglose completo incluyendo sin posgrado e indeterminados. */
+export interface DesglosePosgradoCompleto {
+  doctorado: number;
+  maestria: number;
+  especializacion: number;
+  sinPosgrado: number;
+  indeterminado: number;
+}
+
+/**
+ * Clasifica un docente distinguiendo entre:
+ * - null / vacío / array vacío → SIN_POSGRADO
+ * - tiene entradas con tipo reconocido → nivel máximo (DOCTORADO | MAESTRIA | ESPECIALIZACION)
+ * - tiene entradas pero ningún tipo reconocido, o JSON malformado → INDETERMINADO
+ */
+function clasificarPosgrado(
+  tituloPosgrado: string | null,
+): 'DOCTORADO' | 'MAESTRIA' | 'ESPECIALIZACION' | 'SIN_POSGRADO' | 'INDETERMINADO' {
+  if (!tituloPosgrado || tituloPosgrado.trim() === '') return 'SIN_POSGRADO';
+  let items: unknown;
+  try {
+    items = JSON.parse(tituloPosgrado);
+  } catch {
+    return 'INDETERMINADO';
+  }
+  if (!Array.isArray(items) || items.length === 0) return 'SIN_POSGRADO';
+  for (const nivel of JERARQUIA_POSGRADO) {
+    if (
+      items.some(
+        (item): boolean =>
+          typeof item === 'object' &&
+          item !== null &&
+          normalizarTipoPosgrado((item as Record<string, unknown>).tipo) === nivel,
+      )
+    ) {
+      return nivel;
+    }
+  }
+  return 'INDETERMINADO';
+}
+
+/**
+ * Desglose completo de docentes por máximo nivel de posgrado.
+ *
+ * Distingue explícitamente entre ausencia efectiva de posgrado (sinPosgrado)
+ * e información con tipo no reconocido o JSON inválido (indeterminado).
+ *
+ * Invariante: D + M + E + sinPosgrado + indeterminado = totalDocentes.
+ */
+export function calcularDesglosePosgradoCompleto(docentes: DocenteConMaxPosgrado[]): DesglosePosgradoCompleto {
+  let doctorado = 0, maestria = 0, especializacion = 0, sinPosgrado = 0, indeterminado = 0;
+  for (const d of docentes) {
+    const cat = clasificarPosgrado(d.tituloPosgrado);
+    if (cat === NOMBRE_POSGRADO.DOCTORADO)             doctorado++;
+    else if (cat === NOMBRE_POSGRADO.MAESTRIA)          maestria++;
+    else if (cat === NOMBRE_POSGRADO.ESPECIALIZACION)   especializacion++;
+    else if (cat === 'SIN_POSGRADO')                    sinPosgrado++;
+    else                                                 indeterminado++;
+  }
+  return { doctorado, maestria, especializacion, sinPosgrado, indeterminado };
+}

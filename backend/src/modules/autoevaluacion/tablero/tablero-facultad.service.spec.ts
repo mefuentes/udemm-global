@@ -678,6 +678,132 @@ describe('TablroFacultadService — Bloque 2 formación', () => {
   });
 });
 
+// ── Bloque 2 — Formación — Distribución de posgrado ──────────────────────────
+
+const POS_DOC = JSON.stringify([{ id: '1', denominacion: 'Dr.', tipo: 'DOCTORADO', tipoId: '1', anio: 2010, institucion: 'UBA' }]);
+const POS_MAE = JSON.stringify([{ id: '2', denominacion: 'Mg.', tipo: 'MAESTRIA', tipoId: '2', anio: 2015, institucion: 'UTN' }]);
+const POS_ESP = JSON.stringify([{ id: '3', denominacion: 'Esp.', tipo: 'ESPECIALIZACION', tipoId: '3', anio: 2018, institucion: 'UNC' }]);
+const POS_INDET = 'no-es-json';
+
+describe('TablroFacultadService — Bloque 2 distribución posgrado', () => {
+  it('PG-01: sin plantel activo → campos posgrado en cero y porcentajes null', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.formacion.docentesDoctorado).toBe(0);
+    expect(res.formacion.docentesMaestria).toBe(0);
+    expect(res.formacion.docentesEspecializacion).toBe(0);
+    expect(res.formacion.docentesSinPosgrado).toBe(0);
+    expect(res.formacion.docentesPosgradoIndeterminado).toBe(0);
+    expect(res.formacion.porcentajeConPosgrado).toBeNull();
+    expect(res.formacion.porcentajeDoctorado).toBeNull();
+    expect(res.formacion.porcentajeMaestria).toBeNull();
+    expect(res.formacion.porcentajeEspecializacion).toBeNull();
+    expect(res.formacion.porcentajeSinPosgrado).toBeNull();
+    expect(res.formacion.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('PG-02: un doctorado y un sin posgrado → distribución correcta', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_DOC),
+          makeDocente(DOC2_ID, 'Lic.', null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.formacion.docentesDoctorado).toBe(1);
+    expect(res.formacion.docentesMaestria).toBe(0);
+    expect(res.formacion.docentesEspecializacion).toBe(0);
+    expect(res.formacion.docentesSinPosgrado).toBe(1);
+    expect(res.formacion.docentesPosgradoIndeterminado).toBe(0);
+    expect(res.formacion.porcentajeConPosgrado).toBe(50);
+    expect(res.formacion.porcentajeDoctorado).toBe(50);
+    expect(res.formacion.porcentajeSinPosgrado).toBe(50);
+    expect(res.formacion.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('PG-03: maestría y especialización → distribución y porcentajeConPosgrado=100', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_MAE),
+          makeDocente(DOC2_ID, 'Lic.', POS_ESP),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.formacion.docentesMaestria).toBe(1);
+    expect(res.formacion.docentesEspecializacion).toBe(1);
+    expect(res.formacion.docentesDoctorado).toBe(0);
+    expect(res.formacion.docentesSinPosgrado).toBe(0);
+    expect(res.formacion.porcentajeConPosgrado).toBe(100);
+    expect(res.formacion.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('PG-04: datos indeterminados → estadoCalculo PARCIAL', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_INDET),
+          makeDocente(DOC2_ID, 'Lic.', null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.formacion.docentesPosgradoIndeterminado).toBe(1);
+    expect(res.formacion.docentesSinPosgrado).toBe(1);
+    expect(res.formacion.estadoCalculo).toBe('PARCIAL');
+  });
+
+  it('PG-05: invariante — suma D+M+E+sinPosgrado+indeterminado=N', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_DOC),
+          makeDocente(DOC2_ID, 'Lic.', POS_MAE),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const { docentesDoctorado: d, docentesMaestria: m, docentesEspecializacion: e, docentesSinPosgrado: s, docentesPosgradoIndeterminado: i, totalDocentes: N } = res.formacion;
+    expect(d + m + e + s + i).toBe(N);
+  });
+
+  it('PG-06: jerarquía — docente con doctorado y maestría clasifica como doctorado', async () => {
+    const posDocMae = JSON.stringify([
+      { id: '1', denominacion: 'Dr.', tipo: 'DOCTORADO', tipoId: '1', anio: 2010, institucion: 'UBA' },
+      { id: '2', denominacion: 'Mg.', tipo: 'MAESTRIA', tipoId: '2', anio: 2008, institucion: 'UTN' },
+    ]);
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', posDocMae),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.formacion.docentesDoctorado).toBe(1);
+    expect(res.formacion.docentesMaestria).toBe(0);
+  });
+
+  it('PG-07: array vacío en tituloPosgrado → sinPosgrado', async () => {
+    const posVacio = JSON.stringify([]);
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', posVacio),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.formacion.docentesSinPosgrado).toBe(1);
+    expect(res.formacion.docentesPosgradoIndeterminado).toBe(0);
+  });
+});
+
 // ── Bloque 3 — Investigación ──────────────────────────────────────────────────
 
 describe('TablroFacultadService — Bloque 3 investigación', () => {

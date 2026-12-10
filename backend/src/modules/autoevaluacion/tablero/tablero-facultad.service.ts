@@ -14,6 +14,7 @@ import {
 } from '../indicadores/r10.evaluador';
 import { horasSemanalesVigentes } from '../../../common/utils/horas-semanales.utils';
 import { EstadoCalculo } from '../types/estado-calculo.types';
+import { calcularDesglosePosgradoCompleto } from './desglose-posgrado.utils';
 import type {
   BloqueBajaDedicacionDocente,
   BloqueCargaAcademica,
@@ -292,6 +293,16 @@ export class TablroFacultadService {
         sinTituloGrado: 0,
         sinTituloPosgrado: 0,
         completitudPromedio: null,
+        docentesDoctorado: 0,
+        docentesMaestria: 0,
+        docentesEspecializacion: 0,
+        docentesSinPosgrado: 0,
+        docentesPosgradoIndeterminado: 0,
+        porcentajeConPosgrado: null,
+        porcentajeDoctorado: null,
+        porcentajeMaestria: null,
+        porcentajeEspecializacion: null,
+        porcentajeSinPosgrado: null,
         estadoCalculo: EstadoCalculo.NO_APLICA,
       };
     }
@@ -302,17 +313,35 @@ export class TablroFacultadService {
       select: { id: true, tituloGrado: true, tituloPosgrado: true },
     });
 
+    const N = docentes.length;
     const conTituloGrado = docentes.filter((d) => !!d.tituloGrado).length;
     const conTituloPosgrado = docentes.filter((d) => !!d.tituloPosgrado).length;
 
+    const { doctorado, maestria, especializacion, sinPosgrado, indeterminado } =
+      calcularDesglosePosgradoCompleto(docentes);
+
+    const pct = (n: number): number => Math.round((n / N) * 100);
+
+    const estadoCalculo = indeterminado > 0 ? EstadoCalculo.PARCIAL : EstadoCalculo.CALCULADO;
+
     return {
-      totalDocentes: docentes.length,
+      totalDocentes: N,
       conTituloGrado,
       conTituloPosgrado,
-      sinTituloGrado: docentes.length - conTituloGrado,
-      sinTituloPosgrado: docentes.length - conTituloPosgrado,
-      completitudPromedio: Math.round((conTituloGrado / docentes.length) * 100),
-      estadoCalculo: EstadoCalculo.CALCULADO,
+      sinTituloGrado: N - conTituloGrado,
+      sinTituloPosgrado: N - conTituloPosgrado,
+      completitudPromedio: Math.round((conTituloGrado / N) * 100),
+      docentesDoctorado: doctorado,
+      docentesMaestria: maestria,
+      docentesEspecializacion: especializacion,
+      docentesSinPosgrado: sinPosgrado,
+      docentesPosgradoIndeterminado: indeterminado,
+      porcentajeConPosgrado: pct(doctorado + maestria + especializacion),
+      porcentajeDoctorado: pct(doctorado),
+      porcentajeMaestria: pct(maestria),
+      porcentajeEspecializacion: pct(especializacion),
+      porcentajeSinPosgrado: pct(sinPosgrado),
+      estadoCalculo,
     };
   }
 
