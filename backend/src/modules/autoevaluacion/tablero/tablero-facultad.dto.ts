@@ -155,6 +155,19 @@ export interface BloqueDatosMinimosDocentes {
   estadoCalculo: EstadoCalculo;
 }
 
+// ── Bloque 10 — Baja dedicación docente (alerta operacional R-10) ─────────────
+
+export interface BloqueBajaDedicacionDocente {
+  totalDocentes: number;
+  totalConBajaDedicacion: number;
+  totalSinDatos: number;
+  umbral: number;
+  docentesConBajaDedicacion: DocenteBajaDedicacion[];
+  prioridad: PrioridadAlerta;
+  accionSugerida: string;
+  estadoCalculo: EstadoCalculo;
+}
+
 // ── Respuesta del endpoint ────────────────────────────────────────────────────
 
 export interface TablroFacultadResponseDto {
@@ -169,5 +182,6 @@ export interface TablroFacultadResponseDto {
   topeHorario: BloqueTopeHorario;
   vinculacionesSinAceptar: BloqueVinculacionesSinAceptar;
   datosMinimosDocentes: BloqueDatosMinimosDocentes;
+  bajaDedicacionDocente: BloqueBajaDedicacionDocente;
   estadoGeneralCalculo: EstadoCalculo;
 }

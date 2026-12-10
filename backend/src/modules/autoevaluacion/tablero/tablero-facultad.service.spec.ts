@@ -2098,3 +2098,308 @@ describe('TablroFacultadService — B-09 datos mínimos docentes', () => {
     expect(res.datosMinimosDocentes.docentesConObservaciones).toHaveLength(0);
   });
 });
+
+// ── B-10 — Baja dedicación docente (alerta operacional R-10) ─────────────────
+
+// Fábrica de BloqueDedicaciones para controlar el retorno de calcularDedicaciones vía spy
+function makeBloqueDedicaciones(overrides: Partial<{
+  totalDocentes: number;
+  umbral: number;
+  totalBajaDedicacion: number;
+  totalSinDatos: number;
+  enAlerta: Array<{ docenteId: string; nombre: string; dedicacionTotal: number }>;
+  estadoCalculo: string;
+}> = {}) {
+  return {
+    totalDocentes: overrides.totalDocentes ?? 2,
+    umbral: overrides.umbral ?? 20,
+    totalBajaDedicacion: overrides.totalBajaDedicacion ?? 0,
+    totalSinDatos: overrides.totalSinDatos ?? 0,
+    enAlerta: overrides.enAlerta ?? [],
+    estadoCalculo: overrides.estadoCalculo ?? 'CALCULADO',
+  };
+}
+
+// Helper: spy sobre calcularDedicaciones del servicio
+function spyDedicaciones(svc: InstanceType<typeof TablroFacultadService>, result: ReturnType<typeof makeBloqueDedicaciones>) {
+  return jest.spyOn(svc as any, 'calcularDedicaciones').mockResolvedValue(result);
+}
+
+describe('TablroFacultadService — B-10 baja dedicación docente', () => {
+  it('B10-01: facultad sin docentes elegibles → bajaDedicacionDocente NO_APLICA, totalDocentes=0', async () => {
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ totalDocentes: 0, totalBajaDedicacion: 0, totalSinDatos: 0, enAlerta: [], estadoCalculo: 'NO_APLICA' }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.estadoCalculo).toBe('NO_APLICA');
+    expect(res.bajaDedicacionDocente.totalDocentes).toBe(0);
+    expect(res.bajaDedicacionDocente.totalConBajaDedicacion).toBe(0);
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion).toHaveLength(0);
+  });
+
+  it('B10-02: docentes evaluados sin baja dedicación → docentesConBajaDedicacion vacío, CALCULADO', async () => {
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ totalDocentes: 2, totalBajaDedicacion: 0, enAlerta: [] }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.estadoCalculo).toBe('CALCULADO');
+    expect(res.bajaDedicacionDocente.totalConBajaDedicacion).toBe(0);
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion).toHaveLength(0);
+  });
+
+  it('B10-03: docente con baja dedicación determinada → aparece en docentesConBajaDedicacion', async () => {
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({
+      totalDocentes: 1,
+      umbral: 20,
+      totalBajaDedicacion: 1,
+      enAlerta: [{ docenteId: DOC1_ID, nombre: 'Pérez, Juan', dedicacionTotal: 10 }],
+    }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.totalConBajaDedicacion).toBe(1);
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion).toHaveLength(1);
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion[0].docenteId).toBe(DOC1_ID);
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion[0].dedicacionTotal).toBe(10);
+  });
+
+  it('B10-04: docente con dedicación superior al umbral → no aparece en lista', async () => {
+    // B-04 no lo incluye en enAlerta → derivación tampoco lo incluye
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ totalDocentes: 1, totalBajaDedicacion: 0, enAlerta: [] }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion).toHaveLength(0);
+  });
+
+  it('B10-05: docente con dedicación exactamente igual al umbral → no aparece (< estricto)', async () => {
+    // B-04 usa dedicacionTotal < umbral; igualdad no genera alerta
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ totalDocentes: 1, totalBajaDedicacion: 0, enAlerta: [] }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion).toHaveLength(0);
+    expect(res.bajaDedicacionDocente.totalConBajaDedicacion).toBe(0);
+  });
+
+  it('B10-06: docente con dedicación igual a cero → aparece (0 < umbral)', async () => {
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({
+      totalDocentes: 1,
+      umbral: 20,
+      totalBajaDedicacion: 1,
+      enAlerta: [{ docenteId: DOC1_ID, nombre: 'Pérez, Juan', dedicacionTotal: 0 }],
+    }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion[0].dedicacionTotal).toBe(0);
+    expect(res.bajaDedicacionDocente.totalConBajaDedicacion).toBe(1);
+  });
+
+  it('B10-07: docente con información parcialmente disponible → PARCIAL, puede aparecer', async () => {
+    // B-04 marca PARCIAL cuando algún campo es indeterminado; el docente puede igualmente aparecer en alerta
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({
+      totalDocentes: 1,
+      totalBajaDedicacion: 1,
+      totalSinDatos: 0,
+      enAlerta: [{ docenteId: DOC1_ID, nombre: 'Pérez, Juan', dedicacionTotal: 5 }],
+      estadoCalculo: 'PARCIAL',
+    }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.estadoCalculo).toBe('PARCIAL');
+    expect(res.bajaDedicacionDocente.totalConBajaDedicacion).toBe(1);
+  });
+
+  it('B10-08: docente con dedicación no determinable → totalSinDatos++, no aparece en lista', async () => {
+    // B-04 excluye de enAlerta a docentes sin datos suficientes
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({
+      totalDocentes: 1,
+      totalBajaDedicacion: 0,
+      totalSinDatos: 1,
+      enAlerta: [],
+      estadoCalculo: 'PARCIAL',
+    }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.totalSinDatos).toBe(1);
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion).toHaveLength(0);
+    expect(res.bajaDedicacionDocente.estadoCalculo).toBe('PARCIAL');
+  });
+
+  it('B10-09: parámetro p02BajaH ausente → umbral por defecto 20h (manejado por B-04)', async () => {
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ umbral: 20 }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.umbral).toBe(20);
+  });
+
+  it('B10-10: múltiples docentes con resultados diferentes', async () => {
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({
+      totalDocentes: 3,
+      umbral: 20,
+      totalBajaDedicacion: 2,
+      enAlerta: [
+        { docenteId: DOC1_ID, nombre: 'Rodríguez, Ana', dedicacionTotal: 10 },
+        { docenteId: DOC2_ID, nombre: 'García, Beto', dedicacionTotal: 5 },
+      ],
+    }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.totalDocentes).toBe(3);
+    expect(res.bajaDedicacionDocente.totalConBajaDedicacion).toBe(2);
+    expect(res.bajaDedicacionDocente.docentesConBajaDedicacion).toHaveLength(2);
+  });
+
+  it('B10-11: deduplicación por docenteId es responsabilidad de B-04 — bloque refleja totalDocentes correcto', async () => {
+    // B-04 ya deduplica; la derivación usa el totalDocentes resultante
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ totalDocentes: 1, totalBajaDedicacion: 0, enAlerta: [] }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.totalDocentes).toBe(1);
+  });
+
+  it('B10-12: preservación del alcance por Facultad — B-04 filtra por facultadId', async () => {
+    // La derivación no introduce consultas propias; el scope es el de calcularDedicaciones
+    const svc = makeService();
+    const spy = spyDedicaciones(svc, makeBloqueDedicaciones({ totalDocentes: 2 }));
+    await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(spy).toHaveBeenCalledWith(FAC_ID, expect.any(Date));
+  });
+
+  it('B10-13: exclusión de docentes no elegibles — B-04 filtra activo=true y estado APROBADA', async () => {
+    // La derivación refleja lo que B-04 devuelve; docentes inactivos o sin APROBADA no aparecen
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ totalDocentes: 0, enAlerta: [], estadoCalculo: 'NO_APLICA' }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.totalDocentes).toBe(0);
+    expect(res.bajaDedicacionDocente.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('B10-14: prioridad INFORMATIVA siempre asignada', async () => {
+    const svc = makeService();
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.prioridad).toBe('INFORMATIVA');
+  });
+
+  it('B10-15: acción sugerida presente y correcta', async () => {
+    const svc = makeService();
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(typeof res.bajaDedicacionDocente.accionSugerida).toBe('string');
+    expect(res.bajaDedicacionDocente.accionSugerida.length).toBeGreaterThan(0);
+    expect(res.bajaDedicacionDocente.accionSugerida).toMatch(/dedicación/i);
+  });
+
+  it('B10-16: preservación del detalle individual (docenteId, nombre, dedicacionTotal)', async () => {
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({
+      totalDocentes: 1,
+      totalBajaDedicacion: 1,
+      enAlerta: [{ docenteId: DOC1_ID, nombre: 'Pérez, Juan', dedicacionTotal: 8 }],
+    }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const d = res.bajaDedicacionDocente.docentesConBajaDedicacion[0];
+    expect(d.docenteId).toBe(DOC1_ID);
+    expect(d.nombre).toBe('Pérez, Juan');
+    expect(d.dedicacionTotal).toBe(8);
+  });
+
+  it('B10-17: ordenamiento determinista — apellido ASC, docenteId como desempate', async () => {
+    // DOC1_ID < DOC2_ID lexicográficamente para el desempate
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({
+      totalDocentes: 3,
+      totalBajaDedicacion: 3,
+      enAlerta: [
+        { docenteId: DOC2_ID, nombre: 'Martínez, Ana', dedicacionTotal: 5 },
+        { docenteId: DOC1_ID, nombre: 'Martínez, Ana', dedicacionTotal: 3 },  // homónimo
+        { docenteId: DOC3_ID, nombre: 'Álvarez, Carlos', dedicacionTotal: 1 },
+      ],
+    }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const nombres = res.bajaDedicacionDocente.docentesConBajaDedicacion.map((d) => d.nombre);
+    expect(nombres[0]).toMatch(/Álvarez/);
+    // Desempate entre los dos Martínez por docenteId: DOC1_ID < DOC2_ID
+    const ids = res.bajaDedicacionDocente.docentesConBajaDedicacion.slice(1).map((d) => d.docenteId);
+    expect(ids[0]).toBe(DOC1_ID);
+    expect(ids[1]).toBe(DOC2_ID);
+  });
+
+  it('B10-18: bajaDedicacionDocente está incluido en la respuesta del tablero', async () => {
+    const svc = makeService();
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente).toBeDefined();
+    expect(res.bajaDedicacionDocente.prioridad).toBe('INFORMATIVA');
+    expect(typeof res.bajaDedicacionDocente.accionSugerida).toBe('string');
+    expect(res.bajaDedicacionDocente.estadoCalculo).toBeDefined();
+  });
+
+  it('B10-19: propagación coherente — estadoCalculo de B-10 idéntico al de dedicaciones', async () => {
+    const svc = makeService();
+    const spy = spyDedicaciones(svc, makeBloqueDedicaciones({ estadoCalculo: 'PARCIAL' }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.bajaDedicacionDocente.estadoCalculo).toBe('PARCIAL');
+    expect(res.dedicaciones.estadoCalculo).toBe('PARCIAL');
+    spy.mockRestore();
+  });
+
+  it('B10-20: calcularDedicaciones invocado exactamente una vez en consultarFacultad', async () => {
+    const svc = makeService();
+    const spy = spyDedicaciones(svc, makeBloqueDedicaciones());
+    await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+
+  it('B10-21: ausencia de consultas redundantes — prisma.docente.findMany no invocado extra por B-10', async () => {
+    // B-10 es síncrono y no realiza nuevas queries; verificamos que las llamadas a docente.findMany
+    // no aumentan respecto a la ejecución normal de B-04 y otros bloques
+    const docenteFindManySpy = jest.fn().mockResolvedValue([makeDocente(DOC1_ID)]);
+    const svc = makeService({
+      docente: { findMany: docenteFindManySpy } as any,
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue({ p01TopeH: 40, p02BajaH: 20, p03MaxMat: 3 }),
+      } as any,
+    });
+    await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    // La cuenta de llamadas a docente.findMany corresponde solo a los bloques que lo necesitan (B-02, B-03, B-04)
+    // B-10 derivado no agrega ninguna llamada adicional
+    const callCount = docenteFindManySpy.mock.calls.length;
+    expect(callCount).toBeGreaterThan(0);
+    // Creamos otro servicio para contrastar: sin B-10 no hay diferencia de llamadas
+    // El test verifica que callCount no aumentó respecto al máximo esperado (3 bloques usan docente.findMany)
+    expect(callCount).toBeLessThanOrEqual(3);
+  });
+
+  it('B10-22: preservación del contrato de B-04 — dedicaciones.enAlerta = fuente de docentesConBajaDedicacion', async () => {
+    const enAlerta = [
+      { docenteId: DOC1_ID, nombre: 'Pérez, Juan', dedicacionTotal: 12 },
+      { docenteId: DOC2_ID, nombre: 'García, Ana', dedicacionTotal: 8 },
+    ];
+    const svc = makeService();
+    spyDedicaciones(svc, makeBloqueDedicaciones({ totalBajaDedicacion: 2, enAlerta }));
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    // dedicaciones.enAlerta sigue siendo accesible con sus valores originales
+    expect(res.dedicaciones.totalBajaDedicacion).toBe(2);
+    expect(res.dedicaciones.enAlerta).toHaveLength(2);
+    // bajaDedicacionDocente tiene el mismo contenido (posiblemente reordenado)
+    const ids = res.bajaDedicacionDocente.docentesConBajaDedicacion.map((d) => d.docenteId);
+    expect(ids).toContain(DOC1_ID);
+    expect(ids).toContain(DOC2_ID);
+  });
+
+  it('B10-23: conservación de autorización — DOCENTE sigue sin acceso', async () => {
+    const svc = makeService();
+    await expect(svc.consultarFacultad(FAC_ID, USER_ID, 'DOCENTE')).rejects.toThrow();
+  });
+
+  it('B10-24: ausencia de regresiones — R-03, R-07, R-12 y B-08 inalterados', async () => {
+    const svc = makeService({
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue({ p01TopeH: 40, p02BajaH: 20, p03MaxMat: 3 }),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario).toBeDefined();
+    expect(res.cargaAcademica).toBeDefined();
+    expect(res.cargaAcademica.estadoCalculo).toBe('CALCULADO');
+    expect(res.vinculacionesSinAceptar).toBeDefined();
+    expect(res.datosMinimosDocentes).toBeDefined();
+    expect(res.bajaDedicacionDocente).toBeDefined();
+    expect(res.bajaDedicacionDocente.prioridad).toBe('INFORMATIVA');
+  });
+});

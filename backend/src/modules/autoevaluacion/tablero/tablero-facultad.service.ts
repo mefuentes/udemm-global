@@ -14,6 +14,7 @@ import {
 import { horasSemanalesVigentes } from '../../../common/utils/horas-semanales.utils';
 import { EstadoCalculo } from '../types/estado-calculo.types';
 import type {
+  BloqueBajaDedicacionDocente,
   BloqueCargaAcademica,
   BloqueComposicion,
   BloqueDatosMinimosDocentes,
@@ -107,6 +108,9 @@ export class TablroFacultadService {
         this.calcularDatosMinimosDocentes(facultadId),
       ]);
 
+    // B-10 se deriva síncronamente de B-04: sin nueva consulta a BD
+    const bajaDedicacionDocente = this.derivarBajaDedicacionDocente(dedicaciones);
+
     return {
       facultadId,
       fechaEvaluacion: fechaEvaluacion.toISOString(),
@@ -119,6 +123,7 @@ export class TablroFacultadService {
       topeHorario,
       vinculacionesSinAceptar,
       datosMinimosDocentes,
+      bajaDedicacionDocente,
       estadoGeneralCalculo: estadoMasRestrictivo(
         composicion.estadoCalculo,
         formacion.estadoCalculo,
@@ -129,6 +134,7 @@ export class TablroFacultadService {
         topeHorario.estadoCalculo,
         vinculacionesSinAceptar.estadoCalculo,
         datosMinimosDocentes.estadoCalculo,
+        // bajaDedicacionDocente.estadoCalculo idéntico a dedicaciones.estadoCalculo — no se duplica
       ),
     };
   }
@@ -762,6 +768,36 @@ export class TablroFacultadService {
       prioridad: 'MEDIA',
       accionSugerida: ACCION_SUGERIDA,
       estadoCalculo: EstadoCalculo.CALCULADO,
+    };
+  }
+
+  /**
+   * Bloque 10 — Baja dedicación docente (alerta operacional R-10).
+   *
+   * Derivado síncronamente del resultado de B-04 (calcularDedicaciones), sin consulta adicional a BD.
+   * Universo, umbral y condición de baja dedicación son los mismos que B-04.
+   * No se agrega estadoCalculo a estadoMasRestrictivo: es idéntico al de dedicaciones (evita redundancia).
+   */
+  private derivarBajaDedicacionDocente(
+    dedicaciones: BloqueDedicaciones,
+  ): BloqueBajaDedicacionDocente {
+    const ACCION_SUGERIDA =
+      'Revisar la dedicación de los docentes identificados y verificar la completitud de la información registrada.';
+
+    const docentesConBajaDedicacion = [...dedicaciones.enAlerta].sort((a, b) => {
+      const c = a.nombre.localeCompare(b.nombre, 'es');
+      return c !== 0 ? c : a.docenteId.localeCompare(b.docenteId);
+    });
+
+    return {
+      totalDocentes: dedicaciones.totalDocentes,
+      totalConBajaDedicacion: dedicaciones.totalBajaDedicacion,
+      totalSinDatos: dedicaciones.totalSinDatos,
+      umbral: dedicaciones.umbral,
+      docentesConBajaDedicacion,
+      prioridad: 'INFORMATIVA',
+      accionSugerida: ACCION_SUGERIDA,
+      estadoCalculo: dedicaciones.estadoCalculo,
     };
   }
 
