@@ -304,7 +304,7 @@ function FilaBajaDedicacion({ d }: { d: DocenteBajaDedicacion }) {
   );
 }
 
-function BloqueDedicacionesComp({ ded }: { ded: BloqueDedicaciones }) {
+function BloqueDedicacionesComp({ ded, topeParcial }: { ded: BloqueDedicaciones; topeParcial: boolean }) {
   const ec = ded.estadoCalculo;
   if (ec === 'NO_APLICA') {
     return (
@@ -314,6 +314,9 @@ function BloqueDedicacionesComp({ ded }: { ded: BloqueDedicaciones }) {
       </div>
     );
   }
+  const fmtHoras = (v: number | null) =>
+    v === null ? '—' : v.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' h';
+  const tope = ded.totalSuperanTopeSemanal;
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <EtiquetaBloque numero="B-04" titulo="Dedicaciones" />
@@ -323,6 +326,25 @@ function BloqueDedicacionesComp({ ded }: { ded: BloqueDedicaciones }) {
         <Metrica label="Sin datos" valor={ded.totalSinDatos} />
         <Metrica label={`Umbral (P-02)`} valor={`< ${ded.umbral} h`} />
       </div>
+      <div className="grid grid-cols-2 gap-2 mt-2">
+        <Metrica
+          label="Ded. total promedio"
+          valor={fmtHoras(ded.dedicacionTotalPromedio)}
+        />
+        <Metrica
+          label={tope === null ? 'Superan tope semanal' : `Superan tope semanal${topeParcial ? ' *' : ''}`}
+          valor={tope === null ? '—' : tope}
+          destaca={tope !== null && tope > 0}
+        />
+      </div>
+      {ded.dedicacionTotalPromedio === null && ec !== 'CALCULADO' && (
+        <p className="mt-2 text-[11px] text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Promedio no determinable: hay docentes con información incompleta.
+        </p>
+      )}
+      {topeParcial && tope !== null && (
+        <p className="mt-1 text-[11px] text-amber-600">* Resultado parcial: se identificaron con la información disponible.</p>
+      )}
       {ded.totalBajaDedicacion === 0 && ec === 'CALCULADO' && (
         <p className="mt-2 text-xs text-emerald-700 flex items-center gap-1.5">
           <span className="text-emerald-500">✓</span> Sin docentes con baja dedicación horaria.
@@ -715,7 +737,7 @@ function TablerFacultadInner() {
           <BloqueComposicion dato={dato} />
           <BloqueFormacionComp form={dato.formacion} />
           <BloqueInvestigacionComp inv={dato.investigacion} />
-          <BloqueDedicacionesComp ded={dato.dedicaciones} />
+          <BloqueDedicacionesComp ded={dato.dedicaciones} topeParcial={dato.topeHorario.estadoCalculo === 'PARCIAL'} />
           <BloqueCargaAcademicaComp carga={dato.cargaAcademica} />
           <BloqueDistribucionMateriasComp dist={dato.distribucionMaterias} />
 

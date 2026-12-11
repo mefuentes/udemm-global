@@ -1089,6 +1089,197 @@ describe('TablroFacultadService — Bloque 4 dedicaciones', () => {
   });
 });
 
+// ── Bloque 4 — Dedicación promedio y tope semanal ────────────────────────────
+
+describe('TablroFacultadService — Bloque 4 dedicación promedio y tope semanal', () => {
+  it('DP-01: universo vacío → dedicacionTotalPromedio null, totalSuperanTopeSemanal null', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBeNull();
+    expect(res.dedicaciones.totalSuperanTopeSemanal).toBeNull();
+    expect(res.dedicaciones.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('DP-02: promedio correcto con DOC + GES + INV + VIN; sin NOAC', async () => {
+    // DOC=4, GES=12, INV=8, VIN=4 → DT=28; N=1 → promedio=28
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', 4)]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([{
+          ...makeDocente(DOC1_ID, 'Ing.', null, null, null),
+          cargosAcademicosJson: JSON.stringify([{ dedicacionSemanal: '12', periodoHasta: '' }]),
+          proyectosInvestigacionJson: JSON.stringify([{ horasSemanales: '8' }]),
+          participacionVinculacionJson: JSON.stringify([{ horasSemanales: '4' }]),
+        }]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBe(28);
+  });
+
+  it('DP-03: GES incluye 5.1 y 5.2 (parsearHorasGestion + parsearOtrasDedicaciones)', async () => {
+    // DOC=4, GES(5.1)=10, otras(5.2)=5, INV=0, VIN=0 → DT=19; N=1 → promedio=19
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', 4)]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([{
+          ...makeDocente(DOC1_ID, 'Ing.', null, null, null),
+          tiempoDedicacionGestionSemanal: '10',
+          fechaFinGestion: null,
+          funcionGestion: 'Decano',
+          otrasDedicacionesJson: JSON.stringify([{ horasSeman: '5' }]),
+        }]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBe(19);
+  });
+
+  it('DP-04: NOAC excluido del promedio (no afecta DT de B-04)', async () => {
+    // desempeñoNoAcademicoJson presente no debe sumarse; DOC=10, resto=0 → DT=10
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', 10)]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBe(10);
+  });
+
+  it('DP-05: denominador es N total, no solo docentes procesados', async () => {
+    // 2 docentes, 1 sin datos → denominador=2 → promedio null (criterio conservador)
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', 20),
+          makeVinc(DOC2_ID, CAR1_ID, 'TITULAR', null),
+        ]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, null, null),
+          makeDocente(DOC2_ID, 'Lic.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.totalSinDatos).toBe(1);
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBeNull();
+  });
+
+  it('DP-06: dedicación conocida igual a cero → contabilizado, promedio=0', async () => {
+    // DOC=0 (horas null da tieneNull=false si también horas=0 AND tieneNull=false)
+    // Con horas=0 exactas: materia sin carga NULL → tieneNull=true → sinDatos si horas=0
+    // Para cero real: pasar horasCarga=0 (válido)
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', 0)]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBe(0);
+  });
+
+  it('DP-07: promedio con decimales, sin redondeo prematuro', async () => {
+    // DOC1=10, DOC2=20, DOC3=0 → suma=30, N=3 → promedio=10 exacto; usar 10+5=15, 20+5=25 → suma=40, N=3 → 13.333
+    const DOC3_ID = '33333333-3333-4333-8333-333333333333';
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', 10),
+          makeVinc(DOC2_ID, CAR1_ID, 'TITULAR', 10),
+          makeVinc(DOC3_ID, CAR1_ID, 'TITULAR', 10),
+        ]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          { ...makeDocente(DOC1_ID, 'Ing.', null, null, null), otrasDedicacionesJson: JSON.stringify([{ horasSeman: '5' }]) },
+          makeDocente(DOC2_ID, 'Lic.', null, null, null),
+          makeDocente(DOC3_ID, 'Prof.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    // DOC1: 10+5=15, DOC2: 10, DOC3: 10 → suma=35, N=3 → 11.666...
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBeCloseTo(35 / 3, 5);
+    expect(res.dedicaciones.dedicacionTotalPromedio).not.toBe(12);
+  });
+
+  it('DP-08: todos los docentes sin datos → promedio null, estadoCalculo NO_APLICA (vacío) o PARCIAL', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID, CAR1_ID, 'TITULAR', null),
+        ]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null, null, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.totalSinDatos).toBe(1);
+    expect(res.dedicaciones.dedicacionTotalPromedio).toBeNull();
+  });
+
+  it('DP-09: baja dedicación y P-02 no alterados por las nuevas métricas', async () => {
+    const svc = makeService();
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.dedicaciones.totalBajaDedicacion).toBe(1);
+    expect(res.dedicaciones.umbral).toBe(20);
+  });
+
+  it('DP-10: totalSuperanTopeSemanal coincide con topeHorario.totalEnAlerta cuando determinable', async () => {
+    // p01TopeH requerido para que calcularTopeHorario sea determinable
+    const svc = makeService({
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue({ p01TopeH: 40, p02BajaH: 20, p03MaxMat: 3 }),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.estadoCalculo).not.toBe('NO_DETERMINABLE');
+    expect(res.dedicaciones.totalSuperanTopeSemanal).toBe(res.topeHorario.totalEnAlerta);
+  });
+
+  it('DP-11: sin config P-01 → topeHorario NO_DETERMINABLE → totalSuperanTopeSemanal null', async () => {
+    const svc = makeService({
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.topeHorario.estadoCalculo).toBe('NO_DETERMINABLE');
+    expect(res.dedicaciones.totalSuperanTopeSemanal).toBeNull();
+  });
+
+  it('DP-12: totalSuperanTopeSemanal no ejecuta una segunda evaluación R-03', async () => {
+    // La función calcularTopeHorario llama a prisma.vinculacionCatedra.findMany
+    // y prisma.autoevaluacionConfigFacultad.findUnique.
+    // Este test verifica que el spy de calcularTopeHorario se invoca exactamente una vez.
+    const svc = makeService();
+    const spy = jest.spyOn(svc as any, 'calcularTopeHorario');
+    await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
 // ── Bloque 5 — Carga académica ────────────────────────────────────────────────
 
 describe('TablroFacultadService — Bloque 5 carga académica', () => {

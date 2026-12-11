@@ -118,13 +118,20 @@ export class TablroFacultadService {
     // B-10 se deriva síncronamente de B-04: sin nueva consulta a BD
     const bajaDedicacionDocente = this.derivarBajaDedicacionDocente(dedicaciones);
 
+    // totalSuperanTopeSemanal se deriva de R-03 (BloqueTopeHorario): sin nueva consulta ni cálculo
+    const totalSuperanTopeSemanal: number | null =
+      topeHorario.estadoCalculo === EstadoCalculo.NO_DETERMINABLE
+        ? null
+        : topeHorario.totalEnAlerta;
+    const dedicacionesFinal: BloqueDedicaciones = { ...dedicaciones, totalSuperanTopeSemanal };
+
     return {
       facultadId,
       fechaEvaluacion: fechaEvaluacion.toISOString(),
       composicion,
       formacion,
       investigacion,
-      dedicaciones,
+      dedicaciones: dedicacionesFinal,
       cargaAcademica,
       distribucionMaterias,
       topeHorario,
@@ -428,6 +435,8 @@ export class TablroFacultadService {
         totalBajaDedicacion: 0,
         totalSinDatos: 0,
         enAlerta: [],
+        dedicacionTotalPromedio: null,
+        totalSuperanTopeSemanal: null,
         estadoCalculo: EstadoCalculo.NO_APLICA,
       };
     }
@@ -474,6 +483,7 @@ export class TablroFacultadService {
     const enAlerta: BloqueDedicaciones['enAlerta'] = [];
     let totalSinDatos = 0;
     let hayIndeterminados = false;
+    let sumaDedicaciones = 0;
 
     for (const d of docentes) {
       const entry = horasMap.get(d.id);
@@ -498,6 +508,7 @@ export class TablroFacultadService {
       }
 
       const dedicacionTotal = horasDocencia + g.horas + otras.horas + inv.horas + vin.horas;
+      sumaDedicaciones += dedicacionTotal;
 
       if (dedicacionTotal < umbral) {
         enAlerta.push({
@@ -508,17 +519,27 @@ export class TablroFacultadService {
       }
     }
 
+    const N = docentes.length;
     const ec =
       totalSinDatos > 0 || hayIndeterminados
         ? EstadoCalculo.PARCIAL
         : EstadoCalculo.CALCULADO;
 
+    // Criterio conservador: si algún docente tiene DT no determinable, el promedio es null.
+    // Se divide por N (universo total), no solo por los procesados.
+    const dedicacionTotalPromedio: number | null =
+      N === 0 || totalSinDatos > 0 || hayIndeterminados
+        ? null
+        : sumaDedicaciones / N;
+
     return {
-      totalDocentes: docentes.length,
+      totalDocentes: N,
       umbral,
       totalBajaDedicacion: enAlerta.length,
       totalSinDatos,
       enAlerta,
+      dedicacionTotalPromedio,
+      totalSuperanTopeSemanal: null, // derivado en consultarFacultad desde BloqueTopeHorario
       estadoCalculo: ec,
     };
   }

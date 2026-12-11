@@ -77,6 +77,8 @@ export interface BloqueDedicaciones {
   totalBajaDedicacion: number;
   totalSinDatos: number;
   enAlerta: DocenteBajaDedicacion[];
+  dedicacionTotalPromedio: number | null;
+  totalSuperanTopeSemanal: number | null;
   estadoCalculo: EstadoCalculo;
 }
 
