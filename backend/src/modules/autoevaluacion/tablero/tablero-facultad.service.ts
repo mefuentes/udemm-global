@@ -551,47 +551,30 @@ export class TablroFacultadService {
    * Unidad de conteo: (planEstudioId, materiaId, catedraId) distintos por docenteId.
    */
   private async calcularCargaAcademica(facultadId: string): Promise<BloqueCargaAcademica> {
-    const config = await this.prisma.autoevaluacionConfigFacultad.findUnique({
-      where: { facultadId },
-      select: { p03MaxMat: true },
-    });
-
-    if (!config) {
-      return {
-        totalDocentes: 0,
-        limiteMaxMat: null,
-        totalSobreasignados: 0,
-        sobreasignados: [],
-        estadoCalculo: EstadoCalculo.NO_DETERMINABLE,
-      };
-    }
-
-    const limite = config.p03MaxMat;
-
-    const vinculaciones = await this.prisma.vinculacionCatedra.findMany({
-      where: { facultadId, estado: 'APROBADA', docente: { activo: true } },
-      select: {
-        docenteId: true,
-        planEstudioId: true,
-        materiaId: true,
-        catedraId: true,
-        docente: { select: { nombre: true, apellido: true } },
-      },
-    });
-
-    if (vinculaciones.length === 0) {
-      return {
-        totalDocentes: 0,
-        limiteMaxMat: limite,
-        totalSobreasignados: 0,
-        sobreasignados: [],
-        estadoCalculo: EstadoCalculo.NO_APLICA,
-      };
-    }
+    // Ambas queries en paralelo: totalDocentesResponsablesCatedra es independiente de P-03
+    const [config, vinculaciones] = await Promise.all([
+      this.prisma.autoevaluacionConfigFacultad.findUnique({
+        where: { facultadId },
+        select: { p03MaxMat: true },
+      }),
+      this.prisma.vinculacionCatedra.findMany({
+        where: { facultadId, estado: 'APROBADA', docente: { activo: true } },
+        select: {
+          docenteId: true,
+          planEstudioId: true,
+          materiaId: true,
+          catedraId: true,
+          esResponsableCatedra: true,
+          docente: { select: { nombre: true, apellido: true } },
+        },
+      }),
+    ]);
 
     // Conteo de combinaciones (planEstudioId, materiaId, catedraId) distintas por docente
+    // y deduplicación de responsables: ambos independientes de P-03
     type Key = string;
     const asignacionesPorDocente = new Map<string, { nombre: string; claves: Set<Key> }>();
+    const responsablesCatedraIds = new Set<string>();
 
     for (const v of vinculaciones) {
       if (!asignacionesPorDocente.has(v.docenteId)) {
@@ -602,6 +585,35 @@ export class TablroFacultadService {
       }
       const entry = asignacionesPorDocente.get(v.docenteId)!;
       entry.claves.add(`${v.planEstudioId}:${v.materiaId}:${v.catedraId}`);
+      if (v.esResponsableCatedra === true) {
+        responsablesCatedraIds.add(v.docenteId);
+      }
+    }
+
+    const totalDocentesResponsablesCatedra = responsablesCatedraIds.size;
+
+    if (!config) {
+      return {
+        totalDocentes: 0,
+        limiteMaxMat: null,
+        totalSobreasignados: 0,
+        sobreasignados: [],
+        totalDocentesResponsablesCatedra,
+        estadoCalculo: EstadoCalculo.NO_DETERMINABLE,
+      };
+    }
+
+    const limite = config.p03MaxMat;
+
+    if (vinculaciones.length === 0) {
+      return {
+        totalDocentes: 0,
+        limiteMaxMat: limite,
+        totalSobreasignados: 0,
+        sobreasignados: [],
+        totalDocentesResponsablesCatedra: 0,
+        estadoCalculo: EstadoCalculo.NO_APLICA,
+      };
     }
 
     const sobreasignados: BloqueCargaAcademica['sobreasignados'] = [];
@@ -623,6 +635,7 @@ export class TablroFacultadService {
       limiteMaxMat: limite,
       totalSobreasignados: sobreasignados.length,
       sobreasignados,
+      totalDocentesResponsablesCatedra,
       estadoCalculo: EstadoCalculo.CALCULADO,
     };
   }

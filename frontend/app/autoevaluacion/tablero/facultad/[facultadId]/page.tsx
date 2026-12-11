@@ -415,10 +415,11 @@ function BloqueCargaAcademicaComp({ carga }: { carga: BloqueCargaAcademica }) {
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <EtiquetaBloque numero="B-05" titulo="Carga académica" />
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Metrica label="Total docentes" valor={carga.totalDocentes} />
         <Metrica label="Sobreasignados" valor={carga.totalSobreasignados} destaca={carga.totalSobreasignados > 0} />
         <Metrica label="Límite P-03" valor={carga.limiteMaxMat ?? '—'} />
+        <Metrica label="Docentes resp. cátedra" valor={carga.totalDocentesResponsablesCatedra} />
       </div>
       {carga.totalSobreasignados === 0 && (
         <p className="mt-2 text-xs text-emerald-700 flex items-center gap-1.5">

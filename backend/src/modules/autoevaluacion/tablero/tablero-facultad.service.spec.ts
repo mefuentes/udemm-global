@@ -1481,6 +1481,197 @@ describe('TablroFacultadService — R-07 sobreasignados (T1–T9)', () => {
   });
 });
 
+// ── Bloque 5 — Responsables de cátedra (B-05-RC) ─────────────────────────────
+
+describe('TablroFacultadService — Bloque 5 responsables de cátedra', () => {
+  // Helper: vinculación aprobada con esResponsableCatedra configurable
+  function makeVR(docenteId: string, esResponsableCatedra: boolean | null = true) {
+    return { ...makeVinc(docenteId), esResponsableCatedra };
+  }
+
+  it('RC-01: 1 vinculación APROBADA esResponsableCatedra:true → totalDocentesResponsablesCatedra = 1', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVR(DOC1_ID)]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(1);
+  });
+
+  it('RC-02: DOC1 con 3 vinculaciones APROBADAS esR:true → contabilizado 1 vez (deduplicación por docenteId)', async () => {
+    const mat2 = 'mm222222-2222-4222-8222-222222222222';
+    const mat3 = 'mm333333-3333-4333-8333-333333333333';
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVR(DOC1_ID),
+          { ...makeVR(DOC1_ID), materiaId: mat2 },
+          { ...makeVR(DOC1_ID), materiaId: mat3 },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(1);
+  });
+
+  it('RC-03: DOC1 y DOC2 ambos con esResponsableCatedra:true → 2', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVR(DOC1_ID), makeVR(DOC2_ID)]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(2);
+  });
+
+  it('RC-04: esResponsableCatedra:false → docente no contabilizado como responsable', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVR(DOC1_ID, false)]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+  });
+
+  it('RC-05: vinculación PENDIENTE_DE_APROBACION excluida por filtro estado:APROBADA → 0', async () => {
+    // La query Prisma filtra { estado: 'APROBADA' }; vinculaciones pendientes no llegan al servicio.
+    // El mock representa el resultado post-filtro: solo quedan vinculaciones sin responsabilidad confirmada.
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVR(DOC1_ID, null)]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+  });
+
+  it('RC-06: vinculación RECHAZADA excluida por filtro estado:APROBADA → 0', async () => {
+    // La query Prisma filtra { estado: 'APROBADA' }; vinculaciones rechazadas no llegan al servicio.
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([makeVR(DOC1_ID, false)]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+  });
+
+  it('RC-07: vinculación DESVINCULADA excluida por filtro estado:APROBADA → 0', async () => {
+    // estados válidos: APROBADA | PENDIENTE_DE_APROBACION | RECHAZADA | DESVINCULADA
+    // La query filtra { estado: 'APROBADA' }; vinculaciones DESVINCULADAS se excluyen en BD.
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+  });
+
+  it('RC-08: docente inactivo excluido por filtro docente.activo:true → 0', async () => {
+    // La query filtra { docente: { activo: true } }; docentes inactivos no llegan al servicio.
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+  });
+
+  it('RC-09: responsable exclusivamente en otra facultad excluido por filtro facultadId → 0', async () => {
+    // La query filtra { facultadId }; vinculaciones de otra facultad no aparecen en el mock.
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+  });
+
+  it('RC-10: DOC1 responsable en 2 carreras de la misma facultad → contabilizado 1 vez', async () => {
+    const mat2 = 'mm222222-2222-4222-8222-222222222222';
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          { ...makeVR(DOC1_ID), carreraId: CAR1_ID },
+          { ...makeVR(DOC1_ID), carreraId: CAR2_ID, materiaId: mat2 },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(1);
+  });
+
+  it('RC-11: sin responsables confirmados (todos false o null) → 0', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVR(DOC1_ID, false),
+          makeVR(DOC2_ID, null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+  });
+
+  it('RC-12: universo vacío → totalDocentesResponsablesCatedra = 0, estadoCalculo NO_APLICA', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(0);
+    expect(res.cargaAcademica.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('RC-14: sin config P-03 (NO_DETERMINABLE para R-07) → totalDocentesResponsablesCatedra refleja responsables confirmados', async () => {
+    // P-03 ausente → R-07 NO_DETERMINABLE; pero los responsables son siempre determinables
+    const svc = makeService({
+      autoevaluacionConfigFacultad: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      } as any,
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          { ...makeVinc(DOC1_ID), esResponsableCatedra: true },
+          { ...makeVinc(DOC2_ID), esResponsableCatedra: false },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.estadoCalculo).toBe('NO_DETERMINABLE');
+    expect(res.cargaAcademica.limiteMaxMat).toBeNull();
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(1);
+  });
+
+  it('RC-13: métricas de sobreasignación de B-05 preservadas junto a la nueva métrica', async () => {
+    const mat2 = 'mra22222-2222-4222-8222-222222222222';
+    const mat3 = 'mra33333-3333-4333-8333-333333333333';
+    const mat4 = 'mra44444-4444-4444-8444-444444444444';
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          // DOC1: 4 materias → sobreasignado (límite P-03=3); 1 vinculación como responsable
+          makeVR(DOC1_ID),
+          { ...makeVR(DOC1_ID, false), materiaId: mat2 },
+          { ...makeVR(DOC1_ID, false), materiaId: mat3 },
+          { ...makeVR(DOC1_ID, false), materiaId: mat4 },
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    expect(res.cargaAcademica.totalSobreasignados).toBe(1);
+    expect(res.cargaAcademica.sobreasignados[0].exceso).toBe(1);
+    expect(res.cargaAcademica.totalDocentesResponsablesCatedra).toBe(1);
+    expect(res.cargaAcademica.estadoCalculo).toBe('CALCULADO');
+  });
+});
+
 // ── Bloque 6 — Distribución de materias por docente (R-06) ───────────────────
 
 describe('TablroFacultadService — Bloque 6 distribucionMaterias (R-06)', () => {

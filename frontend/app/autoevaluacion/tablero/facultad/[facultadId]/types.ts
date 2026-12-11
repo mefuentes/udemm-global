@@ -96,6 +96,7 @@ export interface BloqueCargaAcademica {
   limiteMaxMat: number | null;
   totalSobreasignados: number;
   sobreasignados: DocenteSobreasignadoFacultad[];
+  totalDocentesResponsablesCatedra: number;
   estadoCalculo: EstadoCalculo;
 }
 
