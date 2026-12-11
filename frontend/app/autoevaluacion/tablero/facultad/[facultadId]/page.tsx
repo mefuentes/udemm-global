@@ -741,13 +741,6 @@ function TablerFacultadInner() {
           <BloqueDedicacionesComp ded={dato.dedicaciones} topeParcial={dato.topeHorario.estadoCalculo === 'PARCIAL'} />
           <BloqueCargaAcademicaComp carga={dato.cargaAcademica} />
           <BloqueDistribucionMateriasComp dist={dato.distribucionMaterias} />
-
-          {/* Nota metodológica */}
-          <p className="text-[10px] text-slate-400 text-center">
-            Tablero MOD-AUT §3–6 — Facultad. Universo: docentes activos con vinculación APROBADA.
-            B-04 usa umbral P-02 (p02BajaH); B-05 usa límite P-03 (p03MaxMat). Sin config → NO_DETERMINABLE.
-            B-06 R-06: materias distintas (distinct materiaId) por docente, cross-carrera.
-          </p>
         </div>
       )}
 
