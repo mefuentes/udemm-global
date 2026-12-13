@@ -1209,6 +1209,18 @@ export default function MiFichaPage() {
     return Object.keys(errors).length === 0;
   }
 
+  function validarArea(): boolean {
+    if (!formData) return false;
+    const errors: Partial<Record<keyof FormData, string>> = {};
+    if (!formData.areaDisciplinarId) errors.areaDisciplinarId = 'El área disciplinar es obligatoria';
+    if (!formData.subareaId) errors.subareaId = 'La subárea es obligatoria';
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors((prev) => ({ ...prev, ...errors }));
+      return false;
+    }
+    return true;
+  }
+
   function validarTitulo(form: TituloGradoForm) {
     const errors: Partial<Record<keyof TituloGradoForm, string>> = {};
     if (!form.denominacion.trim()) errors.denominacion = 'Campo obligatorio';
@@ -2697,6 +2709,10 @@ drawSection('Área de desempeño', '3.1 Disciplina y área', [
       setError('Por favor completá los campos obligatorios marcados en rojo.');
       return;
     }
+    if (activeTab === 3 && !validarArea()) {
+      setError('Por favor completá los campos obligatorios marcados en rojo.');
+      return;
+    }
     if (esNuevoDocente && activeTab > 1 && !nuevoDocenteId) {
       setError('Primero guardá la Pestaña 1 (Datos Personales) para registrar el docente.');
       return;
@@ -3104,7 +3120,7 @@ drawSection('Área de desempeño', '3.1 Disciplina y área', [
                   ) : null}
                   <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
                     <table className="min-w-full text-sm">
-                      <thead className="bg-[#0f4c81] text-left text-xs uppercase text-white"><tr><th className="px-3 py-2">Titulo</th><th className="px-3 py-2">Año</th><th className="px-3 py-2">Pais</th><th className="px-3 py-2">Institucion</th><th className="px-3 py-2 text-right">Accion</th></tr></thead>
+                      <thead className="bg-[#0f4c81] text-left text-xs uppercase text-white"><tr><th className="px-3 py-2">Titulo *</th><th className="px-3 py-2">Año *</th><th className="px-3 py-2">Pais *</th><th className="px-3 py-2">Institucion *</th><th className="px-3 py-2 text-right">Accion</th></tr></thead>
                       <tbody>{titulosGrado.length === 0 ? <tr><td colSpan={5} className="px-3 py-3 text-slate-500">Sin registros cargados.</td></tr> : titulosGrado.map((item) => <tr key={item.id} className="border-t border-slate-100"><td className="px-3 py-2">{item.denominacion}</td><td className="px-3 py-2">{item.anio}</td><td className="px-3 py-2">{item.pais}</td><td className="px-3 py-2">{item.institucion}</td><td className="px-3 py-2 text-right">{editMode ? <div className="inline-flex gap-1"><button type="button" onClick={() => editarTitulo(item)} className="rounded-md border border-slate-200 p-1.5 text-slate-600" aria-label="Editar registro" title="Editar registro"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path d="M13.586 3.586a2 2 0 112.828 2.828l-8.12 8.12a2 2 0 01-.878.497l-3.11.889a.75.75 0 01-.927-.927l.889-3.11a2 2 0 01.497-.878l8.12-8.12z" /></svg></button><button type="button" onClick={() => eliminarTituloGrado(item.id)} className="rounded-md border border-red-200 p-1.5 text-red-500 hover:bg-red-50" aria-label="Eliminar registro" title="Eliminar registro"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.807a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z" clipRule="evenodd" /></svg></button></div> : null}</td></tr>)}</tbody>
                     </table>
                   </div>
@@ -3197,7 +3213,7 @@ drawSection('Área de desempeño', '3.1 Disciplina y área', [
                 <div className="rounded-lg border border-slate-200 bg-white p-4">
                   <div className="mt-2 grid gap-3 sm:grid-cols-2">
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <p className="text-xs uppercase text-slate-500">Área Disciplinar</p>
+                      <p className="text-xs uppercase text-slate-500">Área Disciplinar *</p>
                       {editMode ? (
                         <select
                           value={formData.areaDisciplinarId}
@@ -3223,9 +3239,10 @@ drawSection('Área de desempeño', '3.1 Disciplina y área', [
                             : (formData.areaDisciplinar || '-')}
                         </p>
                       )}
+                      {fieldErrors.areaDisciplinarId ? <p className="mt-1 text-xs text-red-600">{fieldErrors.areaDisciplinarId}</p> : null}
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <p className="text-xs uppercase text-slate-500">Subárea</p>
+                      <p className="text-xs uppercase text-slate-500">Subárea *</p>
                       {editMode ? (
                         <select
                           value={formData.subareaId}
@@ -3247,6 +3264,7 @@ drawSection('Área de desempeño', '3.1 Disciplina y área', [
                             : (formData.subarea || '-')}
                         </p>
                       )}
+                      {fieldErrors.subareaId ? <p className="mt-1 text-xs text-red-600">{fieldErrors.subareaId}</p> : null}
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:col-span-2">
                       <p className="text-xs uppercase text-slate-500">Observaciones</p>

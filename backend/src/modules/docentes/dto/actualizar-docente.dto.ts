@@ -1,4 +1,4 @@
-﻿import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
+﻿import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, ValidateIf } from 'class-validator';
 
 const SOLO_CARACTERES_REGEX = /^[\p{L}\s'\-]+$/u;
 const SOLO_NUMEROS_REGEX = /^\d+$/;
@@ -156,13 +156,15 @@ export class ActualizarDocenteDto {
   @IsOptional()
   subarea?: string;
 
-  @IsUUID()
-  @IsOptional()
-  areaDisciplinarId?: string | null;
+  @ValidateIf((o) => o.areaDisciplinarId !== undefined)
+  @IsNotEmpty({ message: 'El área disciplinar es obligatoria' })
+  @IsUUID('4', { message: 'El área disciplinar debe ser un UUID válido' })
+  areaDisciplinarId?: string;
 
-  @IsUUID()
-  @IsOptional()
-  subareaId?: string | null;
+  @ValidateIf((o) => o.subareaId !== undefined)
+  @IsNotEmpty({ message: 'La subárea es obligatoria' })
+  @IsUUID('4', { message: 'La subárea debe ser un UUID válido' })
+  subareaId?: string;
 
   @IsString()
   @IsOptional()
