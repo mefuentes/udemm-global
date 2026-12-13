@@ -127,7 +127,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
       });
       const service = makeService(prisma, makeScope());
       await expect(
-        service.upsertConfig(FACULTAD_ID, { p01TopeH: 50, p02BajaH: 10, p03MaxMat: 4 }, USUARIO_ID),
+        service.upsertConfig(FACULTAD_ID, { p01TopeH: 50, p02BajaH: 10, p03MaxMat: 4 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -138,7 +138,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
     it('lanza BadRequestException si falta p01TopeH al crear', async () => {
       const service = makeService(makePrismaCreacion(), makeScope());
       await expect(
-        service.upsertConfig(FACULTAD_ID, { p02BajaH: 20, p03MaxMat: 4 }, USUARIO_ID),
+        service.upsertConfig(FACULTAD_ID, { p02BajaH: 20, p03MaxMat: 4 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -147,7 +147,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
     it('lanza BadRequestException si falta p02BajaH al crear', async () => {
       const service = makeService(makePrismaCreacion(), makeScope());
       await expect(
-        service.upsertConfig(FACULTAD_ID, { p01TopeH: 60, p03MaxMat: 4 }, USUARIO_ID),
+        service.upsertConfig(FACULTAD_ID, { p01TopeH: 60, p03MaxMat: 4 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -156,7 +156,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
     it('lanza BadRequestException si falta p03MaxMat al crear', async () => {
       const service = makeService(makePrismaCreacion(), makeScope());
       await expect(
-        service.upsertConfig(FACULTAD_ID, { p01TopeH: 60, p02BajaH: 20 }, USUARIO_ID),
+        service.upsertConfig(FACULTAD_ID, { p01TopeH: 60, p02BajaH: 20 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -169,6 +169,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
         FACULTAD_ID,
         { p01TopeH: 60, p02BajaH: 20, p03MaxMat: 4 },
         USUARIO_ID,
+        'ADMINISTRADOR_SISTEMA',
       );
       expect(createMock).toHaveBeenCalledTimes(1);
       expect(result).toEqual(CONFIG_EXISTENTE);
@@ -181,14 +182,14 @@ describe('ConfigFacultadService — upsertConfig', () => {
     it('lanza BadRequestException si p02BajaH es igual a p01TopeH', async () => {
       const service = makeService(makePrismaCreacion(), makeScope());
       await expect(
-        service.upsertConfig(FACULTAD_ID, { p01TopeH: 30, p02BajaH: 30, p03MaxMat: 4 }, USUARIO_ID),
+        service.upsertConfig(FACULTAD_ID, { p01TopeH: 30, p02BajaH: 30, p03MaxMat: 4 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(BadRequestException);
     });
 
     it('lanza BadRequestException si p02BajaH es mayor que p01TopeH', async () => {
       const service = makeService(makePrismaCreacion(), makeScope());
       await expect(
-        service.upsertConfig(FACULTAD_ID, { p01TopeH: 20, p02BajaH: 30, p03MaxMat: 4 }, USUARIO_ID),
+        service.upsertConfig(FACULTAD_ID, { p01TopeH: 20, p02BajaH: 30, p03MaxMat: 4 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -204,7 +205,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
       });
       const service = makeService(prisma, makeScope());
       // p02BajaH=55 < p01TopeH=60 → válido
-      const result = await service.upsertConfig(FACULTAD_ID, { p02BajaH: 55 }, USUARIO_ID);
+      const result = await service.upsertConfig(FACULTAD_ID, { p02BajaH: 55 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
       expect(result).toBeDefined();
     });
 
@@ -218,7 +219,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
       });
       const service = makeService(prisma, makeScope());
       await expect(
-        service.upsertConfig(FACULTAD_ID, { p02BajaH: 50 }, USUARIO_ID),
+        service.upsertConfig(FACULTAD_ID, { p02BajaH: 50 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -235,7 +236,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
       });
       const service = makeService(prisma, makeScope());
       // Solo envía p01TopeH=70; p02BajaH=20 (almacenado) < 70 → válido
-      const result = await service.upsertConfig(FACULTAD_ID, { p01TopeH: 70 }, USUARIO_ID);
+      const result = await service.upsertConfig(FACULTAD_ID, { p01TopeH: 70 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
       expect(updateMock).toHaveBeenCalledTimes(1);
       expect(result).toBeDefined();
     });
@@ -249,6 +250,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
         FACULTAD_ID,
         { p01TopeH: 60, p02BajaH: 20, p03MaxMat: 4 },
         USUARIO_ID,
+        'ADMINISTRADOR_SISTEMA',
       );
 
       expect(createMock).toHaveBeenCalledTimes(1);
@@ -276,7 +278,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
       });
       const service = makeService(prisma, makeScope());
 
-      const result = await service.upsertConfig(FACULTAD_ID, { p03MaxMat: 5 }, USUARIO_ID);
+      const result = await service.upsertConfig(FACULTAD_ID, { p03MaxMat: 5 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
 
       expect(updateMock).toHaveBeenCalledTimes(1);
       const updateArgs = updateMock.mock.calls[0][0];
@@ -300,7 +302,7 @@ describe('ConfigFacultadService — upsertConfig', () => {
       });
       const service = makeService(prisma, makeScope());
       // p02BajaH=20 (almacenado) < p01TopeH=80 (nuevo) → válido
-      const result = await service.upsertConfig(FACULTAD_ID, { p01TopeH: 80 }, USUARIO_ID);
+      const result = await service.upsertConfig(FACULTAD_ID, { p01TopeH: 80 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
 
       expect(updateMock).toHaveBeenCalledTimes(1);
       const updateArgs = updateMock.mock.calls[0][0];
@@ -308,6 +310,90 @@ describe('ConfigFacultadService — upsertConfig', () => {
       expect(updateArgs.data).not.toHaveProperty('p02BajaH');
       expect(updateArgs.data).not.toHaveProperty('p03MaxMat');
       expect(result).toEqual(cfgActualizada);
+    });
+  });
+});
+
+// ── Tests: upsertConfig — Autorización y scope (SEG-CONFIG-01) ───────────────
+
+describe('ConfigFacultadService — upsertConfig — Autorización y scope (SEG-CONFIG-01)', () => {
+
+  describe('Caso 16: roles globales tienen acceso sin scope check adicional', () => {
+    it.each(['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO'])(
+      'rol %s puede crear la configuración sin verificación de facultad asociada',
+      async (rol) => {
+        const createMock = jest.fn().mockResolvedValue(CONFIG_EXISTENTE);
+        const service = makeService(makePrismaCreacion(createMock), makeScope());
+        const result = await service.upsertConfig(
+          FACULTAD_ID,
+          { p01TopeH: 60, p02BajaH: 20, p03MaxMat: 4 },
+          USUARIO_ID,
+          rol,
+        );
+        expect(createMock).toHaveBeenCalledTimes(1);
+        expect(result).toEqual(CONFIG_EXISTENTE);
+      },
+    );
+  });
+
+  describe('Caso 17: DECANO con asociación a la facultad puede modificar', () => {
+    it('modifica la config cuando el DECANO está asociado a la facultad', async () => {
+      const updateMock = jest.fn().mockResolvedValue(CONFIG_EXISTENTE);
+      const prisma = makePrisma({
+        autoevaluacionConfigFacultad: {
+          findUnique: jest.fn().mockResolvedValue(CONFIG_EXISTENTE),
+          create: jest.fn(),
+          update: updateMock,
+        },
+        usuarioFacultad: {
+          findFirst: jest.fn().mockResolvedValue({ usuarioId: USUARIO_ID, facultadId: FACULTAD_ID }),
+        },
+      });
+      const service = makeService(prisma, makeScope());
+      const result = await service.upsertConfig(FACULTAD_ID, { p03MaxMat: 5 }, USUARIO_ID, 'DECANO');
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(result).toBeDefined();
+    });
+  });
+
+  describe('Caso 18: DECANO sin asociación a la facultad → 403', () => {
+    it('lanza ForbiddenException cuando el DECANO no está asociado a la facultad solicitada', async () => {
+      const prisma = makePrisma({
+        usuarioFacultad: { findFirst: jest.fn().mockResolvedValue(null) },
+      });
+      const service = makeService(prisma, makeScope());
+      await expect(
+        service.upsertConfig(FACULTAD_ID, { p03MaxMat: 5 }, USUARIO_ID, 'DECANO'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Caso 19: rol no autorizado para escritura → 403 (defensivo)', () => {
+    it('lanza ForbiddenException para DIRECTOR_CARRERA (no tiene permiso de escritura en config facultad)', async () => {
+      const service = makeService(makePrisma(), makeScope());
+      await expect(
+        service.upsertConfig(FACULTAD_ID, { p03MaxMat: 5 }, USUARIO_ID, 'DIRECTOR_CARRERA'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('lanza ForbiddenException para DOCENTE', async () => {
+      const service = makeService(makePrisma(), makeScope());
+      await expect(
+        service.upsertConfig(FACULTAD_ID, { p03MaxMat: 5 }, USUARIO_ID, 'DOCENTE'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Caso 20: scope check ocurre antes de leer la BD (DECANO sin scope → 403 sin NotFoundException)', () => {
+    it('DECANO sin asociación lanza 403 incluso cuando la facultad no existe', async () => {
+      const prisma = makePrisma({
+        usuarioFacultad: { findFirst: jest.fn().mockResolvedValue(null) },
+        facultad: { findUnique: jest.fn().mockResolvedValue(null) },
+      });
+      const service = makeService(prisma, makeScope());
+      await expect(
+        service.upsertConfig(FACULTAD_ID, { p01TopeH: 60, p02BajaH: 20, p03MaxMat: 4 }, USUARIO_ID, 'DECANO'),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

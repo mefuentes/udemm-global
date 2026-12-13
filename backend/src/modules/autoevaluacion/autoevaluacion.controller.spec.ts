@@ -109,9 +109,13 @@ const resultadoCalculado: ResultadoIndicador<boolean[]> = {
 async function crearApp(overrides: {
   evaluar?: jest.Mock;
   listar?: jest.Mock;
-} = {}): Promise<{ app: INestApplication; evaluar: jest.Mock; listar: jest.Mock }> {
-  const evaluar = overrides.evaluar ?? jest.fn().mockResolvedValue(resultadoCalculado);
-  const listar  = overrides.listar  ?? jest.fn().mockReturnValue(definiciones);
+  upsertConfig?: jest.Mock;
+  actualizarUmbrales?: jest.Mock;
+} = {}): Promise<{ app: INestApplication; evaluar: jest.Mock; listar: jest.Mock; upsertConfig: jest.Mock; actualizarUmbrales: jest.Mock }> {
+  const evaluar           = overrides.evaluar           ?? jest.fn().mockResolvedValue(resultadoCalculado);
+  const listar            = overrides.listar            ?? jest.fn().mockReturnValue(definiciones);
+  const upsertConfig      = overrides.upsertConfig      ?? jest.fn().mockResolvedValue({});
+  const actualizarUmbrales = overrides.actualizarUmbrales ?? jest.fn().mockResolvedValue({});
 
   // RolesGuard con Reflector real para probar autorización correctamente
   const rolesGuardInstance = {
@@ -130,8 +134,8 @@ async function crearApp(overrides: {
   const module = await Test.createTestingModule({
     controllers: [AutoevaluacionController],
     providers: [
-      { provide: ConfigFacultadService, useValue: {} },
-      { provide: ConfigPlanService,     useValue: {} },
+      { provide: ConfigFacultadService, useValue: { upsertConfig } },
+      { provide: ConfigPlanService,     useValue: { actualizarUmbrales } },
       { provide: ResponsablesService,   useValue: {} },
       { provide: IndicadoresService,    useValue: { evaluar } },
       { provide: RegistroIndicadores,   useValue: { listar } },
@@ -167,7 +171,7 @@ async function crearApp(overrides: {
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
   await app.init();
 
-  return { app, evaluar, listar };
+  return { app, evaluar, listar, upsertConfig, actualizarUmbrales };
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -821,5 +825,224 @@ describe('GET /autoevaluacion/tablero/carrera/:carreraId/docente/:docenteId', ()
     const [argDocId, argCarId] = obtenerFichaEnCarrera.mock.calls[0];
     expect(argDocId).toBe(DOC_ID);
     expect(argCarId).toBe(CAR_ID);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// I. PATCH /autoevaluacion/config/facultad/:facultadId (SEG-CONFIG-01)
+// ════════════════════════════════════════════════════════════════════════════
+
+describe('PATCH /autoevaluacion/config/facultad/:facultadId (SEG-CONFIG-01)', () => {
+  const FAC_ID = 'd4e5f6a7-b8c9-4012-def0-123456789012';
+  const DTO_COMPLETO = { p01TopeH: 60, p02BajaH: 20, p03MaxMat: 4 };
+
+  let app: INestApplication;
+  let upsertConfig: jest.Mock;
+
+  beforeAll(async () => {
+    ({ app, upsertConfig } = await crearApp());
+  });
+
+  beforeEach(() => { upsertConfig.mockClear(); });
+
+  afterAll(async () => { await app.close(); });
+
+  const url = `/autoevaluacion/config/facultad/${FAC_ID}`;
+
+  it('sin token → 401', () => {
+    return request(app.getHttpServer())
+      .patch(url)
+      .send(DTO_COMPLETO)
+      .expect(401);
+  });
+
+  it.each([USR_ADMIN, USR_SECRETA, USR_RECTO, USR_DECANO])(
+    'rol $rol.nombre → 200 (autorizado por RolesGuard)',
+    async (usr) => {
+      await request(app.getHttpServer())
+        .patch(url)
+        .set('x-test-user', JSON.stringify(usr))
+        .send(DTO_COMPLETO)
+        .expect(200);
+    },
+  );
+
+  it('DIRECTOR_CARRERA → 403 (bloqueado por RolesGuard en PATCH facultad)', () => {
+    return request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DIRECTOR))
+      .send(DTO_COMPLETO)
+      .expect(403);
+  });
+
+  it('DOCENTE → 403', () => {
+    return request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DOCENTE))
+      .send(DTO_COMPLETO)
+      .expect(403);
+  });
+
+  it('ADMINISTRATIVO → 403', () => {
+    return request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_ADMVO))
+      .send(DTO_COMPLETO)
+      .expect(403);
+  });
+
+  it('scope inválido → 403 (ForbiddenException del servicio — DECANO sin asociación)', async () => {
+    upsertConfig.mockRejectedValueOnce(new ForbiddenException());
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DECANO))
+      .send(DTO_COMPLETO)
+      .expect(403);
+  });
+
+  it('facultad inexistente → 404 (NotFoundException del servicio)', async () => {
+    upsertConfig.mockRejectedValueOnce(new NotFoundException(`Facultad ${FAC_ID} no encontrada`));
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_ADMIN))
+      .send(DTO_COMPLETO)
+      .expect(404);
+  });
+
+  it('upsertConfig recibe usuarioId del token — nunca del body', async () => {
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DECANO))
+      .send({ ...DTO_COMPLETO, usuarioId: 'impostor' })
+      .expect(200);
+    const [, , argUserId] = upsertConfig.mock.calls[0];
+    expect(argUserId).toBe(USR_DECANO.id);
+    expect(argUserId).not.toBe('impostor');
+  });
+
+  it('upsertConfig recibe rolNombre del token — nunca del body', async () => {
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DECANO))
+      .send({ ...DTO_COMPLETO, rolNombre: 'ADMINISTRADOR_SISTEMA' })
+      .expect(200);
+    const [, , , argRol] = upsertConfig.mock.calls[0];
+    expect(argRol).toBe('DECANO');
+    expect(argRol).not.toBe('ADMINISTRADOR_SISTEMA');
+  });
+
+  it('upsertConfig recibe el facultadId del path param', async () => {
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_ADMIN))
+      .send(DTO_COMPLETO)
+      .expect(200);
+    const [argFacId] = upsertConfig.mock.calls[0];
+    expect(argFacId).toBe(FAC_ID);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// J. PATCH /autoevaluacion/config/plan/:planEstudioId (SEG-CONFIG-01)
+// ════════════════════════════════════════════════════════════════════════════
+
+describe('PATCH /autoevaluacion/config/plan/:planEstudioId (SEG-CONFIG-01)', () => {
+  const DTO_PLAN = { horasMinCB: 544 };
+
+  let app: INestApplication;
+  let actualizarUmbrales: jest.Mock;
+
+  beforeAll(async () => {
+    ({ app, actualizarUmbrales } = await crearApp());
+  });
+
+  beforeEach(() => { actualizarUmbrales.mockClear(); });
+
+  afterAll(async () => { await app.close(); });
+
+  const url = `/autoevaluacion/config/plan/${PLAN_ID}`;
+
+  it('sin token → 401', () => {
+    return request(app.getHttpServer())
+      .patch(url)
+      .send(DTO_PLAN)
+      .expect(401);
+  });
+
+  it.each([USR_ADMIN, USR_SECRETA, USR_RECTO, USR_DECANO, USR_DIRECTOR])(
+    'rol $rol.nombre → 200 (autorizado por RolesGuard)',
+    async (usr) => {
+      await request(app.getHttpServer())
+        .patch(url)
+        .set('x-test-user', JSON.stringify(usr))
+        .send(DTO_PLAN)
+        .expect(200);
+    },
+  );
+
+  it('DOCENTE → 403', () => {
+    return request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DOCENTE))
+      .send(DTO_PLAN)
+      .expect(403);
+  });
+
+  it('ADMINISTRATIVO → 403', () => {
+    return request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_ADMVO))
+      .send(DTO_PLAN)
+      .expect(403);
+  });
+
+  it('scope inválido → 403 (ForbiddenException del servicio — DIRECTOR_CARRERA fuera de scope)', async () => {
+    actualizarUmbrales.mockRejectedValueOnce(new ForbiddenException());
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DIRECTOR))
+      .send(DTO_PLAN)
+      .expect(403);
+  });
+
+  it('plan inexistente → 404 (NotFoundException del servicio)', async () => {
+    actualizarUmbrales.mockRejectedValueOnce(new NotFoundException(`Plan ${PLAN_ID} no encontrado`));
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_ADMIN))
+      .send(DTO_PLAN)
+      .expect(404);
+  });
+
+  it('actualizarUmbrales recibe usuarioId del token — nunca del body', async () => {
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DIRECTOR))
+      .send({ ...DTO_PLAN, usuarioId: 'impostor' })
+      .expect(200);
+    const [, , argUserId] = actualizarUmbrales.mock.calls[0];
+    expect(argUserId).toBe(USR_DIRECTOR.id);
+    expect(argUserId).not.toBe('impostor');
+  });
+
+  it('actualizarUmbrales recibe rolNombre del token — nunca del body', async () => {
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_DIRECTOR))
+      .send({ ...DTO_PLAN, rolNombre: 'ADMINISTRADOR_SISTEMA' })
+      .expect(200);
+    const [, , , argRol] = actualizarUmbrales.mock.calls[0];
+    expect(argRol).toBe('DIRECTOR_CARRERA');
+    expect(argRol).not.toBe('ADMINISTRADOR_SISTEMA');
+  });
+
+  it('actualizarUmbrales recibe el planEstudioId del path param', async () => {
+    await request(app.getHttpServer())
+      .patch(url)
+      .set('x-test-user', JSON.stringify(USR_ADMIN))
+      .send(DTO_PLAN)
+      .expect(200);
+    const [argPlanId] = actualizarUmbrales.mock.calls[0];
+    expect(argPlanId).toBe(PLAN_ID);
   });
 });

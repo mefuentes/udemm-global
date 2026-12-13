@@ -79,7 +79,9 @@ function ConfigPlanInner() {
   const planLabel    = searchParams.get('plan')    ?? '';
   const carreraLabel = searchParams.get('carrera') ?? '';
 
-  const esAdmin = usuario?.rol?.nombre === 'ADMINISTRADOR_SISTEMA';
+  const puedeEditar = ['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO', 'DECANO', 'DIRECTOR_CARRERA'].includes(
+    usuario?.rol?.nombre ?? '',
+  );
 
   const [cargando, setCargando] = useState(true);
   const [error,    setError]    = useState<string | null>(null);
@@ -180,7 +182,7 @@ function ConfigPlanInner() {
   // ── Guardar ──────────────────────────────────────────────────────────────
 
   async function guardar() {
-    if (!esAdmin || guardando || hayErrores) return;
+    if (!puedeEditar || guardando || hayErrores) return;
 
     // Construir payload con solo los campos modificados
     const payload: Record<string, number | boolean | null> = {};
@@ -259,9 +261,9 @@ function ConfigPlanInner() {
     : ''}`;
 
   // Indicadores de modificación para R-13
-  const r13PPSmod = esAdmin && formR13.requierePPS !== snapshotR13Ref.current.requierePPS;
-  const r13PImod  = esAdmin && formR13.requierePI  !== snapshotR13Ref.current.requierePI;
-  const r13Pctmod = esAdmin && formR13.horasMinFormacionPractica !== snapshotR13Ref.current.horasMinFormacionPractica;
+  const r13PPSmod = puedeEditar && formR13.requierePPS !== snapshotR13Ref.current.requierePPS;
+  const r13PImod  = puedeEditar && formR13.requierePI  !== snapshotR13Ref.current.requierePI;
+  const r13Pctmod = puedeEditar && formR13.horasMinFormacionPractica !== snapshotR13Ref.current.horasMinFormacionPractica;
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -313,12 +315,12 @@ function ConfigPlanInner() {
         </div>
       </div>
 
-      {/* Aviso de modo lectura para roles no-admin */}
-      {!esAdmin && !cargando && !error && (
+      {/* Aviso de modo lectura para roles sin permiso de escritura */}
+      {!puedeEditar && !cargando && !error && (
         <div className="mb-4 p-3 rounded-lg bg-sky-50 border border-sky-200">
           <p className="text-xs text-sky-700">
             <span className="font-semibold">Modo lectura.</span>{' '}
-            Solo el Administrador del Sistema puede modificar los umbrales del plan.
+            No tenés permiso para modificar los umbrales de este plan.
           </p>
         </div>
       )}
@@ -356,7 +358,7 @@ function ConfigPlanInner() {
           <div className="divide-y divide-slate-50">
             {PARAMETROS.map(({ campo, codigo, nombre, descripcion }) => {
               const errCampo  = erroresCampo[campo];
-              const modificado = esAdmin && form[campo] !== snapshotRef.current[campo];
+              const modificado = puedeEditar && form[campo] !== snapshotRef.current[campo];
 
               return (
                 <div key={campo} className="px-5 py-4 flex items-start gap-4">
@@ -381,7 +383,7 @@ function ConfigPlanInner() {
 
                   {/* Valor */}
                   <div className="flex-shrink-0 w-36">
-                    {esAdmin ? (
+                    {puedeEditar ? (
                       <div className="relative">
                         <input
                           type="number"
@@ -421,8 +423,8 @@ function ConfigPlanInner() {
             })}
           </div>
 
-          {/* Pie del formulario (solo admin) */}
-          {esAdmin && (
+          {/* Pie del formulario — roles con permiso de escritura */}
+          {puedeEditar && (
             <div className="px-5 py-4 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between gap-3">
               <div className="min-h-[1.5rem]">
                 {exito && !errorGuardar && (
@@ -482,7 +484,7 @@ function ConfigPlanInner() {
                 </p>
               </div>
               <div className="flex-shrink-0 w-36">
-                {esAdmin ? (
+                {puedeEditar ? (
                   <select
                     value={formR13.requierePPS}
                     onChange={e => {
@@ -528,7 +530,7 @@ function ConfigPlanInner() {
                 </p>
               </div>
               <div className="flex-shrink-0 w-36">
-                {esAdmin ? (
+                {puedeEditar ? (
                   <select
                     value={formR13.requierePI}
                     onChange={e => {
@@ -577,7 +579,7 @@ function ConfigPlanInner() {
                 )}
               </div>
               <div className="flex-shrink-0 w-36">
-                {esAdmin ? (
+                {puedeEditar ? (
                   <div className="relative">
                     <input
                       type="number"
@@ -616,7 +618,7 @@ function ConfigPlanInner() {
 
           </div>
 
-          {esAdmin && (
+          {puedeEditar && (
             <div className="px-5 py-4 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between gap-3">
               <div className="min-h-[1.5rem]">
                 {exito && !errorGuardar && (

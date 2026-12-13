@@ -136,7 +136,7 @@ describe('ConfigPlanService — actualizarUmbrales', () => {
       });
       const service = makeService(prisma, makeScope());
       await expect(
-        service.actualizarUmbrales(PLAN_ID, { horasMinTotales: 1200 }),
+        service.actualizarUmbrales(PLAN_ID, { horasMinTotales: 1200 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -152,7 +152,7 @@ describe('ConfigPlanService — actualizarUmbrales', () => {
         },
       });
       const service = makeService(prisma, makeScope());
-      await service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 });
+      await service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
 
       expect(updateMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -176,7 +176,7 @@ describe('ConfigPlanService — actualizarUmbrales', () => {
         },
       });
       const service = makeService(prisma, makeScope());
-      await service.actualizarUmbrales(PLAN_ID, { horasMinCB: null });
+      await service.actualizarUmbrales(PLAN_ID, { horasMinCB: null }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
 
       const callData = updateMock.mock.calls[0][0].data;
       expect(callData.horasMinCB).toBeNull();
@@ -195,10 +195,138 @@ describe('ConfigPlanService — actualizarUmbrales', () => {
         },
       });
       const service = makeService(prisma, makeScope());
-      await service.actualizarUmbrales(PLAN_ID, {});
+      await service.actualizarUmbrales(PLAN_ID, {}, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
 
       expect(updateMock).not.toHaveBeenCalled();
       expect(findUniqueOrThrowMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Caso 8b: actualizarUmbrales — Autorización y scope (SEG-CONFIG-01)', () => {
+
+    describe('roles globales tienen acceso sin verificación de scope de carrera', () => {
+      it.each(['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO'])(
+        'rol %s puede actualizar sin scope check adicional',
+        async (rol) => {
+          const updateMock = jest.fn().mockResolvedValue(PLAN_CON_UMBRALES);
+          const tieneScopeCarreraMock = jest.fn();
+          const prisma = makePrisma({
+            planEstudio: {
+              findUnique: jest.fn().mockResolvedValue({ id: PLAN_ID, carreraId: CARRERA_ID }),
+              findUniqueOrThrow: jest.fn(),
+              update: updateMock,
+            },
+          });
+          const scope = { tieneScopeCarrera: tieneScopeCarreraMock };
+          const service = makeService(prisma, scope);
+          await service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, 'usr-global', rol);
+          expect(updateMock).toHaveBeenCalledTimes(1);
+          expect(tieneScopeCarreraMock).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('DIRECTOR_CARRERA con scope sobre la carrera del plan puede actualizar', async () => {
+      const updateMock = jest.fn().mockResolvedValue(PLAN_CON_UMBRALES);
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue({ id: PLAN_ID, carreraId: CARRERA_ID }),
+          findUniqueOrThrow: jest.fn(),
+          update: updateMock,
+        },
+      });
+      const scope = { tieneScopeCarrera: jest.fn().mockResolvedValue(true) };
+      const service = makeService(prisma, scope);
+      await service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'DIRECTOR_CARRERA');
+      expect(updateMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('DIRECTOR_CARRERA sin scope sobre la carrera del plan → 403', async () => {
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue({ id: PLAN_ID, carreraId: CARRERA_ID }),
+          findUniqueOrThrow: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+      const scope = { tieneScopeCarrera: jest.fn().mockResolvedValue(false) };
+      const service = makeService(prisma, scope);
+      await expect(
+        service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'DIRECTOR_CARRERA'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('plan inexistente + DIRECTOR_CARRERA → 403 (anti-enumeración)', async () => {
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findUniqueOrThrow: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+      const service = makeService(prisma, makeScope());
+      await expect(
+        service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'DIRECTOR_CARRERA'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('plan inexistente + ADMINISTRADOR_SISTEMA → 404', async () => {
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findUniqueOrThrow: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+      const service = makeService(prisma, makeScope());
+      await expect(
+        service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('DECANO con scope sobre la carrera del plan puede actualizar', async () => {
+      const updateMock = jest.fn().mockResolvedValue(PLAN_CON_UMBRALES);
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue({ id: PLAN_ID, carreraId: CARRERA_ID }),
+          findUniqueOrThrow: jest.fn(),
+          update: updateMock,
+        },
+      });
+      const scope = { tieneScopeCarrera: jest.fn().mockResolvedValue(true) };
+      const service = makeService(prisma, scope);
+      await service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'DECANO');
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(scope.tieneScopeCarrera).toHaveBeenCalledWith(USUARIO_ID, 'DECANO', CARRERA_ID);
+    });
+
+    it('DECANO sin scope sobre la facultad de la carrera del plan → 403', async () => {
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue({ id: PLAN_ID, carreraId: CARRERA_ID }),
+          findUniqueOrThrow: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+      const scope = { tieneScopeCarrera: jest.fn().mockResolvedValue(false) };
+      const service = makeService(prisma, scope);
+      await expect(
+        service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'DECANO'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('plan inexistente + DECANO → 403 (anti-enumeración)', async () => {
+      const prisma = makePrisma({
+        planEstudio: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findUniqueOrThrow: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+      const service = makeService(prisma, makeScope());
+      await expect(
+        service.actualizarUmbrales(PLAN_ID, { horasMinCB: 544 }, USUARIO_ID, 'DECANO'),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -217,7 +345,7 @@ describe('ConfigPlanService — actualizarUmbrales', () => {
         requierePPS: true,
         requierePI: false,
         porcentajeMinFormacion: 15,
-      });
+      }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
       const data = updateMock.mock.calls[0][0].data;
       expect(data.requierePPS).toBe(true);
       expect(data.requierePI).toBe(false);
@@ -234,7 +362,7 @@ describe('ConfigPlanService — actualizarUmbrales', () => {
         },
       });
       const service = makeService(prisma, makeScope());
-      await service.actualizarUmbrales(PLAN_ID, { requierePPS: null });
+      await service.actualizarUmbrales(PLAN_ID, { requierePPS: null }, USUARIO_ID, 'ADMINISTRADOR_SISTEMA');
       const data = updateMock.mock.calls[0][0].data;
       expect(data.requierePPS).toBeNull();
       expect('requierePI' in data).toBe(false);

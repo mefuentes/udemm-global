@@ -37,17 +37,26 @@ export class ConfigPlanService {
 
   /**
    * Actualiza los umbrales horarios y la configuración de formación práctica.
-   * Solo ADMINISTRADOR_SISTEMA puede llamar a este método (verificado en el controlador).
+   * ADMIN, SECRETARIA y RECTORADO tienen acceso global.
+   * DIRECTOR_CARRERA solo puede modificar planes de las carreras que tiene asignadas (verificado aquí).
    */
   async actualizarUmbrales(
     planEstudioId: string,
     dto: ActualizarConfigPlanDto,
+    usuarioId: string,
+    rolNombre: string,
   ) {
     const plan = await this.prisma.planEstudio.findUnique({
       where: { id: planEstudioId },
-      select: { id: true },
+      select: { id: true, carreraId: true },
     });
-    if (!plan) throw new NotFoundException(`Plan de estudio ${planEstudioId} no encontrado`);
+    if (!plan) {
+      // Anti-enumeración para roles territoriales
+      if (rolNombre === 'DIRECTOR_CARRERA' || rolNombre === 'DECANO') throw new ForbiddenException();
+      throw new NotFoundException(`Plan de estudio ${planEstudioId} no encontrado`);
+    }
+
+    await this.verificarScopeEscritura(plan.carreraId, usuarioId, rolNombre);
 
     // Solo actualiza los campos presentes en el DTO; undefined = sin cambio
     const data: Record<string, number | boolean | null | undefined> = {};
@@ -115,6 +124,29 @@ export class ConfigPlanService {
     if (!tieneScope) throw new ForbiddenException();
 
     return plan;
+  }
+
+  /**
+   * Verifica scope de escritura para planes.
+   * Globales (ADMIN/SECRETARIA/RECTORADO) pasan directamente.
+   * DIRECTOR_CARRERA y DECANO necesitan scope sobre la carrera del plan.
+   * Cualquier otro rol (defensivo) → 403.
+   */
+  private async verificarScopeEscritura(
+    carreraId: string,
+    usuarioId: string,
+    rolNombre: string,
+  ): Promise<void> {
+    const GLOBALES = new Set(['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO']);
+    if (GLOBALES.has(rolNombre)) return;
+
+    if (rolNombre === 'DIRECTOR_CARRERA' || rolNombre === 'DECANO') {
+      const tieneScope = await this.scope.tieneScopeCarrera(usuarioId, rolNombre, carreraId);
+      if (!tieneScope) throw new ForbiddenException();
+      return;
+    }
+
+    throw new ForbiddenException();
   }
 
   private async obtenerUmbralesSinScope(planEstudioId: string) {

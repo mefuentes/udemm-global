@@ -120,7 +120,9 @@ function ConfigFacultadInner() {
   const params      = useParams<{ facultadId: string }>();
   const facultadId  = params.facultadId;
 
-  const esAdmin = usuario?.rol?.nombre === 'ADMINISTRADOR_SISTEMA';
+  const puedeEditar = ['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO', 'DECANO'].includes(
+    usuario?.rol?.nombre ?? '',
+  );
 
   const [cargando,      setCargando]      = useState(true);
   const [error,         setError]         = useState<string | null>(null);
@@ -215,7 +217,7 @@ function ConfigFacultadInner() {
   // ── Guardar ──────────────────────────────────────────────────────────────
 
   async function guardar() {
-    if (!esAdmin || guardando || hayErrores || !hayModificaciones) return;
+    if (!puedeEditar || guardando || hayErrores || !hayModificaciones) return;
 
     setGuardando(true);
     setExito(false);
@@ -310,12 +312,12 @@ function ConfigFacultadInner() {
         </div>
       </div>
 
-      {/* Modo lectura para roles no administradores */}
-      {!esAdmin && !cargando && !error && (
+      {/* Modo lectura para roles sin permiso de escritura */}
+      {!puedeEditar && !cargando && !error && (
         <div className="mb-4 p-3 rounded-lg bg-sky-50 border border-sky-200">
           <p className="text-xs text-sky-700">
             <span className="font-semibold">Modo lectura.</span>{' '}
-            Solo el Administrador del Sistema puede modificar los parámetros de facultad.
+            No tenés permiso para modificar los parámetros de esta facultad.
           </p>
         </div>
       )}
@@ -340,9 +342,9 @@ function ConfigFacultadInner() {
         <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200">
           <p className="text-sm font-semibold text-amber-800 mb-1">Sin configurar</p>
           <p className="text-xs text-amber-700">
-            {esAdmin
+            {puedeEditar
               ? 'Esta facultad no tiene parámetros configurados aún. Completá los tres campos para crear la configuración inicial.'
-              : 'Esta facultad no tiene parámetros configurados aún. El Administrador del Sistema debe realizar la configuración inicial.'}
+              : 'Esta facultad no tiene parámetros configurados aún. Contactá con un usuario autorizado para realizar la configuración inicial.'}
           </p>
         </div>
       )}
@@ -356,7 +358,7 @@ function ConfigFacultadInner() {
             <p className="text-xs font-semibold text-[#0f4c81]">Parámetros P-01, P-02 y P-03</p>
             <p className="text-[11px] text-slate-500 mt-0.5">
               Estos parámetros aplican a todos los docentes de la facultad y son compartidos por todas sus carreras.
-              {esAdmin && sinConfigurar && ' Los tres campos son requeridos para la configuración inicial.'}
+              {puedeEditar && sinConfigurar && ' Los tres campos son requeridos para la configuración inicial.'}
             </p>
           </div>
 
@@ -364,7 +366,7 @@ function ConfigFacultadInner() {
           <div className="divide-y divide-slate-50">
             {PARAMETROS.map(({ campo, codigo, nombre, descripcion, unidad, min, max }) => {
               const errCampo   = erroresPorCampo[campo];
-              const modificado = esAdmin && !sinConfigurar && form[campo] !== snapshotRef.current[campo];
+              const modificado = puedeEditar && !sinConfigurar && form[campo] !== snapshotRef.current[campo];
               const valorActual = config ? (config[campo] as number) : null;
 
               return (
@@ -383,14 +385,14 @@ function ConfigFacultadInner() {
                     </div>
                     <p className="text-xs font-semibold text-slate-700 leading-snug">{nombre}</p>
                     <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">{descripcion}</p>
-                    {errCampo && esAdmin && (
+                    {errCampo && puedeEditar && (
                       <p className="text-[11px] text-red-600 mt-1">{errCampo}</p>
                     )}
                   </div>
 
                   {/* Control de valor */}
                   <div className="flex-shrink-0 w-40">
-                    {esAdmin ? (
+                    {puedeEditar ? (
                       <div>
                         <input
                           type="number"
@@ -438,8 +440,8 @@ function ConfigFacultadInner() {
             </div>
           )}
 
-          {/* Pie del formulario — solo administrador */}
-          {esAdmin && (
+          {/* Pie del formulario — roles con permiso de escritura */}
+          {puedeEditar && (
             <div className="px-5 py-4 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between gap-3">
               <div className="min-h-[1.5rem]">
                 {exito && !errorGuardar && (

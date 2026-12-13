@@ -92,16 +92,17 @@ export class AutoevaluacionController {
 
   /**
    * Crea o actualiza la configuración MOD-AUT de una Facultad.
-   * Solo ADMINISTRADOR_SISTEMA puede modificar la configuración.
+   * ADMINISTRADOR_SISTEMA, SECRETARIA_ACADEMICA y RECTORADO tienen acceso global.
+   * DECANO solo puede modificar las facultades a las que está asociado.
    */
   @Patch('config/facultad/:facultadId')
-  @Roles('ADMINISTRADOR_SISTEMA')
+  @Roles('ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO', 'DECANO')
   async actualizarConfigFacultad(
     @Param('facultadId') facultadId: string,
     @Body() dto: ActualizarConfigFacultadDto,
     @Req() req: any,
   ) {
-    return this.configFacultad.upsertConfig(facultadId, dto, req.user.id);
+    return this.configFacultad.upsertConfig(facultadId, dto, req.user.id, req.user.rol.nombre);
   }
 
   // ── Umbrales por Plan de Estudio ────────────────────────────────────────────
@@ -118,15 +119,18 @@ export class AutoevaluacionController {
 
   /**
    * Actualiza los umbrales horarios de un Plan de Estudio.
-   * Solo ADMINISTRADOR_SISTEMA puede modificar umbrales de planes.
+   * ADMINISTRADOR_SISTEMA, SECRETARIA_ACADEMICA y RECTORADO tienen acceso global.
+   * DECANO puede modificar planes de carreras de su facultad asignada.
+   * DIRECTOR_CARRERA solo puede modificar planes de las carreras que tiene asignadas.
    */
   @Patch('config/plan/:planEstudioId')
-  @Roles('ADMINISTRADOR_SISTEMA')
+  @Roles('ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO', 'DECANO', 'DIRECTOR_CARRERA')
   async actualizarConfigPlan(
     @Param('planEstudioId') planEstudioId: string,
     @Body() dto: ActualizarConfigPlanDto,
+    @Req() req: any,
   ) {
-    return this.configPlan.actualizarUmbrales(planEstudioId, dto);
+    return this.configPlan.actualizarUmbrales(planEstudioId, dto, req.user.id, req.user.rol.nombre);
   }
 
   // ── Responsables de cátedra ─────────────────────────────────────────────────

@@ -41,7 +41,8 @@ export class ConfigFacultadService {
 
   /**
    * Crea o actualiza la configuración de MOD-AUT de una Facultad.
-   * Solo ADMINISTRADOR_SISTEMA puede llamar a este método (verificado en el controlador).
+   * ADMIN, SECRETARIA y RECTORADO tienen acceso global.
+   * DECANO solo puede modificar las facultades a las que está asociado (verificado aquí).
    *
    * Creación: exige los tres parámetros p01TopeH, p02BajaH y p03MaxMat (M-01).
    * Actualización: admite actualizaciones parciales.
@@ -51,7 +52,10 @@ export class ConfigFacultadService {
     facultadId: string,
     dto: ActualizarConfigFacultadDto,
     usuarioId: string,
+    rolNombre: string,
   ) {
+    await this.verificarScopeEscritura(facultadId, usuarioId, rolNombre);
+
     const facultad = await this.prisma.facultad.findUnique({
       where: { id: facultadId },
       select: { id: true },
@@ -117,6 +121,31 @@ export class ConfigFacultadService {
       data,
       select,
     });
+  }
+
+  /**
+   * Verifica que el usuario tenga scope de escritura sobre la Facultad.
+   * Globales (ADMIN/SECRETARIA/RECTORADO) pasan directamente.
+   * DECANO necesita asociación explícita a la facultad.
+   * Cualquier otro rol (defensivo) → 403.
+   */
+  private async verificarScopeEscritura(
+    facultadId: string,
+    usuarioId: string,
+    rolNombre: string,
+  ): Promise<void> {
+    const GLOBALES = new Set(['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO']);
+    if (GLOBALES.has(rolNombre)) return;
+
+    if (rolNombre === 'DECANO') {
+      const asoc = await this.prisma.usuarioFacultad.findFirst({
+        where: { usuarioId, facultadId },
+      });
+      if (!asoc) throw new ForbiddenException();
+      return;
+    }
+
+    throw new ForbiddenException();
   }
 
   /**
