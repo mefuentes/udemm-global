@@ -804,6 +804,204 @@ describe('TablroFacultadService — Bloque 2 distribución posgrado', () => {
   });
 });
 
+// ── Bloque 2 — B02-02 Consistencia tarjetas y barras ─────────────────────────
+
+const POS_EMPTY_ARR = JSON.stringify([]);  // truthy pero SIN_POSGRADO por calcularDesglosePosgradoCompleto
+
+describe('TablroFacultadService — Bloque 2 consistencia tarjetas y barras (B02-02)', () => {
+  it('FT-01: N=11 DP=5 SP=6 — conTituloPosgrado=5 y sinTituloPosgrado=6', async () => {
+    const IDS = Array.from({ length: 11 }, (_, i) =>
+      `${String(i + 1).padStart(8, '0')}-f001-4f00-8f00-f00000000001`,
+    );
+    const vincs = IDS.map(id => makeVinc(id));
+    const docs = [
+      makeDocente(IDS[0], 'Ing.', POS_DOC),
+      makeDocente(IDS[1], 'Ing.', POS_DOC),
+      makeDocente(IDS[2], 'Ing.', POS_MAE),
+      makeDocente(IDS[3], 'Ing.', POS_MAE),
+      makeDocente(IDS[4], 'Ing.', POS_ESP),
+      makeDocente(IDS[5], 'Lic.', null),
+      makeDocente(IDS[6], 'Lic.', null),
+      makeDocente(IDS[7], 'Lic.', null),
+      makeDocente(IDS[8], 'Lic.', null),
+      makeDocente(IDS[9], 'Lic.', null),
+      makeDocente(IDS[10], 'Lic.', POS_EMPTY_ARR),
+    ];
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue(vincs) } as any,
+      docente: { findMany: jest.fn().mockResolvedValue(docs) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.totalDocentes).toBe(11);
+    expect(f.conTituloPosgrado).toBe(5);
+    expect(f.sinTituloPosgrado).toBe(6);
+    expect(f.docentesDoctorado).toBe(2);
+    expect(f.docentesMaestria).toBe(2);
+    expect(f.docentesEspecializacion).toBe(1);
+    expect(f.docentesSinPosgrado).toBe(6);
+    expect(f.estadoCalculo).toBe('CALCULADO');
+  });
+
+  it('FT-02: conTituloPosgrado = D+M+E (fuente única)', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_DOC),
+          makeDocente(DOC2_ID, 'Lic.', POS_EMPTY_ARR),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.conTituloPosgrado).toBe(f.docentesDoctorado + f.docentesMaestria + f.docentesEspecializacion);
+    expect(f.sinTituloPosgrado).toBe(f.totalDocentes - f.conTituloPosgrado);
+  });
+
+  it('FT-03: porcentajeConPosgrado y porcentajeSinPosgrado correctos para N=11', async () => {
+    const IDS = Array.from({ length: 11 }, (_, i) =>
+      `${String(i + 1).padStart(8, '0')}-f003-4f00-8f00-f00000000003`,
+    );
+    const vincs = IDS.map(id => makeVinc(id));
+    const docs = [
+      ...Array.from({ length: 5 }, (_, i) => makeDocente(IDS[i], 'Ing.', POS_DOC)),
+      ...Array.from({ length: 5 }, (_, i) => makeDocente(IDS[5 + i], 'Lic.', null)),
+      makeDocente(IDS[10], 'Lic.', POS_EMPTY_ARR),
+    ];
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue(vincs) } as any,
+      docente: { findMany: jest.fn().mockResolvedValue(docs) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.porcentajeConPosgrado).toBeCloseTo((5 / 11) * 100, 5);
+    expect(f.porcentajeSinPosgrado).toBeCloseTo((6 / 11) * 100, 5);
+  });
+
+  it('FT-04: docente con doctorado y maestría — tarjeta conTituloPosgrado=1', async () => {
+    const posDocMae = JSON.stringify([
+      { id: '1', denominacion: 'Dr.', tipo: 'DOCTORADO', tipoId: '1', anio: 2010, institucion: 'UBA' },
+      { id: '2', denominacion: 'Mg.', tipo: 'MAESTRIA', tipoId: '2', anio: 2008, institucion: 'UTN' },
+    ]);
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', posDocMae),
+          makeDocente(DOC2_ID, 'Lic.', null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.conTituloPosgrado).toBe(1);
+    expect(f.sinTituloPosgrado).toBe(1);
+    expect(f.docentesDoctorado).toBe(1);
+    expect(f.docentesMaestria).toBe(0);
+  });
+
+  it('FT-05: todos con posgrado reconocido — conTituloPosgrado=N, sinTituloPosgrado=0', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_DOC),
+          makeDocente(DOC2_ID, 'Lic.', POS_MAE),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.conTituloPosgrado).toBe(2);
+    expect(f.sinTituloPosgrado).toBe(0);
+    expect(f.porcentajeConPosgrado).toBe(100);
+  });
+
+  it('FT-06: ningún docente con posgrado — conTituloPosgrado=0, sinTituloPosgrado=N', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', null),
+          makeDocente(DOC2_ID, 'Lic.', null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.conTituloPosgrado).toBe(0);
+    expect(f.sinTituloPosgrado).toBe(2);
+    expect(f.porcentajeConPosgrado).toBe(0);
+  });
+
+  it('FT-07: universo vacío — tarjetas en cero y estadoCalculo NO_APLICA', async () => {
+    const svc = makeService({
+      vinculacionCatedra: { findMany: jest.fn().mockResolvedValue([]) } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.conTituloPosgrado).toBe(0);
+    expect(f.sinTituloPosgrado).toBe(0);
+    expect(f.estadoCalculo).toBe('NO_APLICA');
+  });
+
+  it('FT-08: posgrado indeterminado — conTituloPosgrado=1, sinTituloPosgrado incluye el indeterminado', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_DOC),
+          makeDocente(DOC2_ID, 'Lic.', POS_INDET),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.conTituloPosgrado).toBe(1);
+    expect(f.sinTituloPosgrado).toBe(1);
+    expect(f.docentesPosgradoIndeterminado).toBe(1);
+    expect(f.docentesSinPosgrado).toBe(0);
+    expect(f.estadoCalculo).toBe('PARCIAL');
+  });
+
+  it('FT-09: conTituloGrado y sinTituloGrado no afectados por la corrección', async () => {
+    const svc = makeService({
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_DOC),
+          makeDocente(DOC2_ID, null, POS_EMPTY_ARR),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.conTituloGrado).toBe(1);
+    expect(f.sinTituloGrado).toBe(1);
+    expect(f.conTituloPosgrado).toBe(1);
+    expect(f.sinTituloPosgrado).toBe(1);
+  });
+
+  it('FT-10: múltiples vinculaciones del mismo docente — contabilizado una sola vez', async () => {
+    const svc = makeService({
+      vinculacionCatedra: {
+        findMany: jest.fn().mockResolvedValue([
+          makeVinc(DOC1_ID),
+          { ...makeVinc(DOC1_ID), catedraId: 'otra-cat-1' },
+          { ...makeVinc(DOC1_ID), catedraId: 'otra-cat-2' },
+          makeVinc(DOC2_ID),
+        ]),
+      } as any,
+      docente: {
+        findMany: jest.fn().mockResolvedValue([
+          makeDocente(DOC1_ID, 'Ing.', POS_DOC),
+          makeDocente(DOC2_ID, 'Lic.', null),
+        ]),
+      } as any,
+    });
+    const res = await svc.consultarFacultad(FAC_ID, USER_ID, 'DECANO');
+    const f = res.formacion;
+    expect(f.totalDocentes).toBe(2);
+    expect(f.conTituloPosgrado).toBe(1);
+    expect(f.sinTituloPosgrado).toBe(1);
+  });
+});
+
 // ── Bloque 3 — Investigación ──────────────────────────────────────────────────
 
 describe('TablroFacultadService — Bloque 3 investigación', () => {

@@ -322,28 +322,30 @@ export class TablroFacultadService {
 
     const N = docentes.length;
     const conTituloGrado = docentes.filter((d) => !!d.tituloGrado).length;
-    const conTituloPosgrado = docentes.filter((d) => !!d.tituloPosgrado).length;
 
     const { doctorado, maestria, especializacion, sinPosgrado, indeterminado } =
       calcularDesglosePosgradoCompleto(docentes);
 
-    const pct = (n: number): number => Math.round((n / N) * 100);
+    // Fuente única: conTituloPosgrado deriva del mismo desglose que las barras (DP = D+M+E).
+    // SP = N − DP para garantizar consistencia entre tarjetas y barras.
+    const dp = doctorado + maestria + especializacion;
+    const pct = (n: number): number => (n / N) * 100;
 
     const estadoCalculo = indeterminado > 0 ? EstadoCalculo.PARCIAL : EstadoCalculo.CALCULADO;
 
     return {
       totalDocentes: N,
       conTituloGrado,
-      conTituloPosgrado,
+      conTituloPosgrado: dp,
       sinTituloGrado: N - conTituloGrado,
-      sinTituloPosgrado: N - conTituloPosgrado,
+      sinTituloPosgrado: N - dp,
       completitudPromedio: Math.round((conTituloGrado / N) * 100),
       docentesDoctorado: doctorado,
       docentesMaestria: maestria,
       docentesEspecializacion: especializacion,
       docentesSinPosgrado: sinPosgrado,
       docentesPosgradoIndeterminado: indeterminado,
-      porcentajeConPosgrado: pct(doctorado + maestria + especializacion),
+      porcentajeConPosgrado: pct(dp),
       porcentajeDoctorado: pct(doctorado),
       porcentajeMaestria: pct(maestria),
       porcentajeEspecializacion: pct(especializacion),
