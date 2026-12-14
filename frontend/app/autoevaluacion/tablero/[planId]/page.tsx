@@ -442,7 +442,7 @@ function TableroPlanInner() {
   const planId       = params.planId;
   const planLabel    = searchParams.get('plan')    ?? '';
   const carreraLabel = searchParams.get('carrera') ?? '';
-  const esAdmin      = usuario?.rol?.nombre === 'ADMINISTRADOR_SISTEMA';
+  const puedeConfigurarUmbrales = ['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO', 'DECANO', 'DIRECTOR_CARRERA'].includes(usuario?.rol?.nombre ?? '');
 
   const [cargando,         setCargando]         = useState(true);
   const [error,            setError]            = useState<string | null>(null);
@@ -580,7 +580,7 @@ function TableroPlanInner() {
           )}
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          {esAdmin && (
+          {puedeConfigurarUmbrales && (
             <Link
               href={`/autoevaluacion/config/plan/${planId}?plan=${encodeURIComponent(planLabel)}&carrera=${encodeURIComponent(carreraLabel)}`}
               className="flex items-center gap-1 text-xs font-semibold text-[#0f4c81] hover:bg-[#0f4c81]/8 px-3 py-2 rounded-lg border border-[#0f4c81]/15 transition-colors"

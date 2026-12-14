@@ -157,11 +157,11 @@ function ConfigFacultadForm({ facultad, onSaved }: ConfigFormProps) {
 
 interface FacultadCardProps {
   fac: FacultadConConfig;
-  esAdmin: boolean;
+  puedeEditarFacultad: boolean;
   onSaved: (id: string, newCfg: ConfigFacultad) => void;
 }
 
-function FacultadCard({ fac, esAdmin, onSaved }: FacultadCardProps) {
+function FacultadCard({ fac, puedeEditarFacultad, onSaved }: FacultadCardProps) {
   const [editing, setEditing] = useState(false);
 
   return (
@@ -178,7 +178,7 @@ function FacultadCard({ fac, esAdmin, onSaved }: FacultadCardProps) {
               Sin configurar
             </Badge>
           )}
-          {esAdmin && (
+          {puedeEditarFacultad && (
             <button
               onClick={() => setEditing((v) => !v)}
               className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -229,7 +229,7 @@ export default function ConfiguracionEvaluacionesPage() {
   const [cargandoFac,    setCargandoFac]    = useState(true);
   const [errorFac,       setErrorFac]       = useState<string | null>(null);
 
-  const esAdmin = usuario?.rol.nombre === 'ADMINISTRADOR_SISTEMA';
+  const puedeEditarFacultad = ['ADMINISTRADOR_SISTEMA', 'SECRETARIA_ACADEMICA', 'RECTORADO', 'DECANO'].includes(usuario?.rol?.nombre ?? '');
 
   useEffect(() => {
     if (cargandoAuth) return;
@@ -284,9 +284,9 @@ export default function ConfiguracionEvaluacionesPage() {
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
           P-01 (tope semanal — R-03), P-02 (umbral baja dedicación — R-10), P-03 (máx. materias — R-07).
-          {!esAdmin && (
+          {!puedeEditarFacultad && (
             <span className="block mt-1 text-amber-700 dark:text-amber-400">
-              Solo el Administrador del Sistema puede modificar estos parámetros.
+              Solo Administrador, Secretaría Académica, Rectorado y Decano pueden modificar estos parámetros.
             </span>
           )}
         </p>
@@ -306,7 +306,7 @@ export default function ConfiguracionEvaluacionesPage() {
               <FacultadCard
                 key={f.facultadId}
                 fac={f}
-                esAdmin={esAdmin}
+                puedeEditarFacultad={puedeEditarFacultad}
                 onSaved={handleConfigSaved}
               />
             ))}
